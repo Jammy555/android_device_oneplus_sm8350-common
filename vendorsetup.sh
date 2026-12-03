@@ -94,6 +94,12 @@ apply_patch "hardware/qcom-caf/sm8350/audio" "hardware_qcom_caf_sm8350_audio_clo
 apply_patch "hardware/qcom-caf/sm8350/audio" "hardware_qcom_caf_sm8350_audio_spatializer_stream_hifi_usecase.patch" "audio HAL adev_open_output_stream(): an output opened FAST|DEEP_BUFFER (what libaudiohal sends for the spatializer stream to HALs below 7.1) takes the hifi usecase instead of the low-latency one the primary output holds"
 apply_patch "hardware/qcom-caf/sm8350/audio" "hardware_qcom_caf_sm8350_audio_a2dp_no_speaker_fallback.patch" "audio HAL: do not route A2DP streams to speaker during disconnect or device switch" || { return 1 2>/dev/null || exit 1; }
 
+# Apply AIDL Bluetooth Audio A2DP offload & aptX Adaptive + LHDC patches
+apply_patch "hardware/interfaces" "hardware_interfaces_bt_audio_aptx_adaptive.patch" "bluetooth/audio: advertise and validate A2DP aptX Adaptive offload capabilities" || { return 1 2>/dev/null || exit 1; }
+apply_patch "hardware/interfaces" "hardware_interfaces_bt_audio_session_validation.patch" "bluetooth/audio: deduplicate session audio config validation helper" || { return 1 2>/dev/null || exit 1; }
+apply_patch "packages/modules/Bluetooth" "packages_modules_bluetooth_aidl_aptx_adaptive.patch" "Bluetooth: use AOSP AIDL A2DP offload with aptX Adaptive, VBR AAC MTU clamp, LDAC ABR cap, and dual-sharing fallback" || { return 1 2>/dev/null || exit 1; }
+apply_patch "packages/modules/Bluetooth" "packages_modules_bluetooth_lhdc_v3_v5.patch" "Bluetooth: add LHDC v3/v4 and v5 software codecs with 2-slot Audio Sharing" || { return 1 2>/dev/null || exit 1; }
+
 # Apply Singularity Settings & Health HAL suspend audit fixes
 apply_patch "packages/apps/Singularity" "packages_apps_singularity_playintegrityfix_lifecycle_safety.patch" "PlayIntegrityFix: guard coroutines and UI updates against detached fragment lifecycle"
 apply_patch "vendor/qcom/opensource/healthd-ext" "vendor_qcom_opensource_healthd_ext_disable_periodic_chores_slow.patch" "healthd-ext: disarm periodic 10-minute timerfd alarm in suspend on battery"

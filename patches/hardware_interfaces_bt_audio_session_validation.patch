@@ -1,0 +1,162 @@
+diff --git a/bluetooth/audio/utils/aidl_session/BluetoothAudioSession.cpp b/bluetooth/audio/utils/aidl_session/BluetoothAudioSession.cpp
+index 7fe1562f..afb8de28 100644
+--- a/bluetooth/audio/utils/aidl_session/BluetoothAudioSession.cpp
++++ b/bluetooth/audio/utils/aidl_session/BluetoothAudioSession.cpp
+@@ -52,6 +52,55 @@ static constexpr int kReadPollMs = 1;   // polled non-blocking interval
+ constexpr char kPropertyLeaSwOffload[] =
+     "persist.vendor.audio.leaudio_sw_offload";
+ 
++namespace {
++
++enum class AudioConfigValidation {
++  kValid,
++  kInvalidSessionType,
++  kInvalidConfigType,
++};
++
++AudioConfigValidation ValidateAudioConfigForSession(
++    SessionType session_type, const AudioConfiguration& audio_config) {
++  auto audio_config_tag = audio_config.getTag();
++  switch (session_type) {
++    case SessionType::A2DP_SOFTWARE_ENCODING_DATAPATH:
++    case SessionType::A2DP_SOFTWARE_DECODING_DATAPATH:
++    case SessionType::HEARING_AID_SOFTWARE_ENCODING_DATAPATH:
++    case SessionType::HFP_SOFTWARE_ENCODING_DATAPATH:
++    case SessionType::HFP_SOFTWARE_DECODING_DATAPATH:
++    case SessionType::LE_AUDIO_SOFTWARE_DECODING_DATAPATH:
++    case SessionType::LE_AUDIO_SOFTWARE_ENCODING_DATAPATH:
++    case SessionType::LE_AUDIO_BROADCAST_SOFTWARE_ENCODING_DATAPATH:
++      return audio_config_tag == AudioConfiguration::pcmConfig
++                 ? AudioConfigValidation::kValid
++                 : AudioConfigValidation::kInvalidConfigType;
++    case SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH:
++    case SessionType::A2DP_HARDWARE_OFFLOAD_DECODING_DATAPATH:
++      return (audio_config_tag == AudioConfiguration::a2dp ||
++              audio_config_tag == AudioConfiguration::a2dpConfig)
++                 ? AudioConfigValidation::kValid
++                 : AudioConfigValidation::kInvalidConfigType;
++    case SessionType::HFP_HARDWARE_OFFLOAD_DATAPATH:
++      return audio_config_tag == AudioConfiguration::hfpConfig
++                 ? AudioConfigValidation::kValid
++                 : AudioConfigValidation::kInvalidConfigType;
++    case SessionType::LE_AUDIO_HARDWARE_OFFLOAD_ENCODING_DATAPATH:
++    case SessionType::LE_AUDIO_HARDWARE_OFFLOAD_DECODING_DATAPATH:
++      return audio_config_tag == AudioConfiguration::leAudioConfig
++                 ? AudioConfigValidation::kValid
++                 : AudioConfigValidation::kInvalidConfigType;
++    case SessionType::LE_AUDIO_BROADCAST_HARDWARE_OFFLOAD_ENCODING_DATAPATH:
++      return audio_config_tag == AudioConfiguration::leAudioBroadcastConfig
++                 ? AudioConfigValidation::kValid
++                 : AudioConfigValidation::kInvalidConfigType;
++    default:
++      return AudioConfigValidation::kInvalidSessionType;
++  }
++}
++
++}  // namespace
++
+ static std::string toString(const std::vector<LatencyMode>& latencies) {
+   std::stringstream latencyModesStr;
+   for (LatencyMode mode : latencies) {
+@@ -308,40 +357,17 @@ const AudioConfiguration BluetoothAudioSession::GetAudioConfig() {
+ void BluetoothAudioSession::ReportAudioConfigChanged(
+     const AudioConfiguration& audio_config) {
+   std::lock_guard<std::recursive_mutex> guard(mutex_);
+-  if (session_type_ ==
+-          SessionType::LE_AUDIO_HARDWARE_OFFLOAD_ENCODING_DATAPATH ||
+-      session_type_ ==
+-          SessionType::LE_AUDIO_HARDWARE_OFFLOAD_DECODING_DATAPATH) {
+-    if (audio_config.getTag() != AudioConfiguration::leAudioConfig) {
+-      LOG(ERROR) << __func__ << " invalid audio config type for SessionType ="
+-                  << toString(session_type_);
+-      return;
+-    }
+-  } else if (session_type_ ==
+-              SessionType::
+-                  LE_AUDIO_BROADCAST_HARDWARE_OFFLOAD_ENCODING_DATAPATH) {
+-    if (audio_config.getTag() != AudioConfiguration::leAudioBroadcastConfig) {
+-      LOG(ERROR) << __func__ << " invalid audio config type for SessionType ="
+-                  << toString(session_type_);
+-      return;
+-    }
+-  } else if (session_type_ == SessionType::HFP_HARDWARE_OFFLOAD_DATAPATH) {
+-    if (audio_config.getTag() != AudioConfiguration::hfpConfig) {
++  switch (ValidateAudioConfigForSession(session_type_, audio_config)) {
++    case AudioConfigValidation::kValid:
++      break;
++    case AudioConfigValidation::kInvalidConfigType:
+       LOG(ERROR) << __func__ << " invalid audio config type for SessionType ="
+-                  << toString(session_type_);
++                 << toString(session_type_);
+       return;
+-    }
+-  } else if (session_type_ == SessionType::HFP_SOFTWARE_DECODING_DATAPATH ||
+-              session_type_ == SessionType::HFP_SOFTWARE_ENCODING_DATAPATH) {
+-    if (audio_config.getTag() != AudioConfiguration::pcmConfig) {
+-      LOG(ERROR) << __func__ << " invalid audio config type for SessionType ="
+-                  << toString(session_type_);
++    case AudioConfigValidation::kInvalidSessionType:
++      LOG(ERROR) << __func__
++                 << " invalid SessionType =" << toString(session_type_);
+       return;
+-    }
+-  } else {
+-    LOG(ERROR) << __func__
+-                << " invalid SessionType =" << toString(session_type_);
+-    return;
+   }
+ 
+   if (session_type_ ==
+@@ -544,50 +570,8 @@ bool BluetoothAudioSession::UpdateDataPath(const DataMQDesc* mq_desc) {
+ 
+ bool BluetoothAudioSession::UpdateAudioConfig(
+     const AudioConfiguration& audio_config) {
+-  bool is_software_session =
+-      (session_type_ == SessionType::A2DP_SOFTWARE_ENCODING_DATAPATH ||
+-       session_type_ == SessionType::HEARING_AID_SOFTWARE_ENCODING_DATAPATH ||
+-       session_type_ == SessionType::HFP_SOFTWARE_ENCODING_DATAPATH ||
+-       session_type_ == SessionType::HFP_SOFTWARE_DECODING_DATAPATH ||
+-       session_type_ == SessionType::LE_AUDIO_SOFTWARE_DECODING_DATAPATH ||
+-       session_type_ == SessionType::LE_AUDIO_SOFTWARE_ENCODING_DATAPATH ||
+-       session_type_ ==
+-           SessionType::LE_AUDIO_BROADCAST_SOFTWARE_ENCODING_DATAPATH ||
+-       session_type_ == SessionType::A2DP_SOFTWARE_DECODING_DATAPATH);
+-  bool is_offload_a2dp_session =
+-      (session_type_ == SessionType::A2DP_HARDWARE_OFFLOAD_ENCODING_DATAPATH ||
+-       session_type_ == SessionType::A2DP_HARDWARE_OFFLOAD_DECODING_DATAPATH);
+-  bool is_offload_hfp_session =
+-      session_type_ == SessionType::HFP_HARDWARE_OFFLOAD_DATAPATH;
+-  bool is_offload_le_audio_unicast_session =
+-      (session_type_ ==
+-           SessionType::LE_AUDIO_HARDWARE_OFFLOAD_ENCODING_DATAPATH ||
+-       session_type_ ==
+-           SessionType::LE_AUDIO_HARDWARE_OFFLOAD_DECODING_DATAPATH);
+-  bool is_offload_le_audio_broadcast_session =
+-      (session_type_ ==
+-       SessionType::LE_AUDIO_BROADCAST_HARDWARE_OFFLOAD_ENCODING_DATAPATH);
+-  auto audio_config_tag = audio_config.getTag();
+-  bool is_software_audio_config =
+-      (is_software_session &&
+-       audio_config_tag == AudioConfiguration::pcmConfig);
+-  bool is_a2dp_offload_audio_config =
+-      (is_offload_a2dp_session &&
+-       (audio_config_tag == AudioConfiguration::a2dp ||
+-        audio_config_tag == AudioConfiguration::a2dpConfig));
+-  bool is_hfp_offload_audio_config =
+-      (is_offload_hfp_session &&
+-       audio_config_tag == AudioConfiguration::hfpConfig);
+-  bool is_le_audio_offload_unicast_audio_config =
+-      (is_offload_le_audio_unicast_session &&
+-       audio_config_tag == AudioConfiguration::leAudioConfig);
+-  bool is_le_audio_offload_broadcast_audio_config =
+-      (is_offload_le_audio_broadcast_session &&
+-       audio_config_tag == AudioConfiguration::leAudioBroadcastConfig);
+-  if (!is_software_audio_config && !is_a2dp_offload_audio_config &&
+-      !is_hfp_offload_audio_config &&
+-      !is_le_audio_offload_unicast_audio_config &&
+-      !is_le_audio_offload_broadcast_audio_config) {
++  if (ValidateAudioConfigForSession(session_type_, audio_config) !=
++      AudioConfigValidation::kValid) {
+     return false;
+   }
+ 

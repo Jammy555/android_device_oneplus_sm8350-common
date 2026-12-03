@@ -1,6 +1,12 @@
 # Bluetooth
+persist.bluetooth.a2dp.lhdc=true
+persist.bluetooth.a2dp.lhdcv5=true
+persist.bluetooth.a2dp_offload.disabled=false
+persist.bluetooth.avrcpversion=avrcp16
+persist.bluetooth.mapversion=map14
 persist.bluetooth.bqr.event_mask=0x8000000E
-persist.bluetooth.bqr.min_interval_ms=60000
+persist.bluetooth.bqr.min_interval_ms=6000
+persist.bluetooth.bqr.choppy_threshold=1,1
 
 # Display
 debug.sf.enable_hwc_vds=1

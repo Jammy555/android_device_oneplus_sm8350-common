@@ -1,5 +1,5 @@
 diff --git a/services/core/java/com/android/server/audio/BtHelper.java b/services/core/java/com/android/server/audio/BtHelper.java
-index c954bc626459a..eede765db2d63 100644
+index c954bc626459a..c8e6cee0b2462 100644
 --- a/services/core/java/com/android/server/audio/BtHelper.java
 +++ b/services/core/java/com/android/server/audio/BtHelper.java
 @@ -51,6 +51,7 @@ import android.media.AudioSystem;
@@ -10,7 +10,7 @@ index c954bc626459a..eede765db2d63 100644
  import android.os.UserHandle;
  import android.provider.Settings;
  import android.text.TextUtils;
-@@ -111,6 +112,14 @@ public class BtHelper {
+@@ -111,6 +112,16 @@ public class BtHelper {
      @GuardedBy("BtHelper.this")
      private @Nullable BluetoothCodecConfig mA2dpCodecConfig;
  
@@ -20,12 +20,14 @@ index c954bc626459a..eede765db2d63 100644
 +    // Native audio_format_t AUDIO_FORMAT_PCM_16_BIT (0x1) from system/audio-base.h
 +    private static final String PROP_A2DP_SHARING_ACTIVE = "bluetooth.a2dp_sharing.active";
 +    private static final int A2DP_SHARING_FORMAT = 0x1;
++    private static final int CODEC_TYPE_LHDCV5 = 8;
++    private static final int CODEC_TYPE_LHDCV3 = 9;
 +    private boolean mA2dpSharing;
 +
      @GuardedBy("BtHelper.this")
      private @AudioSystem.AudioFormatNativeEnumForBtCodec
              int mLeAudioBroadcastCodec = AudioSystem.AUDIO_FORMAT_DEFAULT;
-@@ -313,6 +322,13 @@ public class BtHelper {
+@@ -313,8 +324,17 @@ public class BtHelper {
                  }
                  changed = !btCodecConfig.equals(mA2dpCodecConfig);
                  mA2dpCodecConfig = btCodecConfig;
@@ -33,9 +35,14 @@ index c954bc626459a..eede765db2d63 100644
 +                        PROP_A2DP_SHARING_ACTIVE, false);
 +                changed |= sharing != mA2dpSharing;
 +                mA2dpSharing = sharing;
-+                if (sharing) {
++                final int codecType = btCodecConfig.getCodecType();
++                if (sharing || codecType == CODEC_TYPE_LHDCV5
++                        || codecType == CODEC_TYPE_LHDCV3) {
 +                    return new Pair<>(A2DP_SHARING_FORMAT, changed);
 +                }
                  return new Pair<>(AudioSystem.bluetoothA2dpCodecToAudioFormat(
-                         btCodecConfig.getCodecType()), changed);
+-                        btCodecConfig.getCodecType()), changed);
++                        codecType), changed);
              }
+             case BluetoothProfile.LE_AUDIO: {
+                 boolean changed = mLeAudioCodecConfig != null;
