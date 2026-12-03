@@ -1,0 +1,201 @@
+diff --git a/core/java/android/os/GraphicsEnvironment.java b/core/java/android/os/GraphicsEnvironment.java
+index ad69fbd14ce2b..c4fbc6aef8001 100644
+--- a/core/java/android/os/GraphicsEnvironment.java
++++ b/core/java/android/os/GraphicsEnvironment.java
+@@ -27,6 +27,7 @@ import android.content.pm.IPackageManager;
+ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
+ import android.content.pm.ResolveInfo;
++import android.content.res.Resources;
+ import android.provider.Settings;
+ import android.text.TextUtils;
+ import android.util.Log;
+@@ -478,8 +479,12 @@ public class GraphicsEnvironment {
+         Log.v(TAG, packageName + " is not listed in per-application setting");
+ 
+         // Check the per-device allowlist shipped in the platform
++        final Resources res = context.getResources();
++        if (res == null) {
++            return ANGLE_GL_DRIVER_CHOICE_DEFAULT;
++        }
+         String[] angleAllowListPackages =
+-                context.getResources().getStringArray(R.array.config_angleAllowList);
++                res.getStringArray(R.array.config_angleAllowList);
+         String allowListPackageList = String.join(" ", angleAllowListPackages);
+         Log.v(TAG, "ANGLE allowlist from config: " + allowListPackageList);
+         for (String allowedPackage : angleAllowListPackages) {
+@@ -497,7 +502,7 @@ public class GraphicsEnvironment {
+         if (android.os.Flags.enableAngleDenyList()) {
+             // Check the per-device denylist
+             String[] angleDenyListPackages =
+-                    context.getResources().getStringArray(R.array.config_angleDenyList);
++                    res.getStringArray(R.array.config_angleDenyList);
+             for (String deniedPackage : angleDenyListPackages) {
+                 if (deniedPackage.equals(packageName)) {
+                     Log.v(TAG, packageName
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/udfps/quicklaunch/QuickLaunchController.java b/packages/SystemUI/src/com/android/systemui/biometrics/udfps/quicklaunch/QuickLaunchController.java
+index 89d5862542767..10370d8773da0 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/udfps/quicklaunch/QuickLaunchController.java
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/udfps/quicklaunch/QuickLaunchController.java
+@@ -93,6 +93,9 @@ public class QuickLaunchController implements CoreStartable,
+     // Touch state as seen by the gesture monitor. With the screen off UdfpsController fakes the
+     // finger down and up, so mFingerDown can not be trusted there.
+     private boolean mPointerDown = false;
++    private boolean mHandlingInputEvent = false;
++    private boolean mPendingStopInputMonitoring = false;
++    private final Runnable mDeferredStopInputRunnable = this::stopInputMonitoringIfPending;
+     private boolean mAwaitingTouch = false;
+ 
+     private final Runnable mLongPressRunnable = this::onLongPressTriggered;
+@@ -444,6 +447,8 @@ public class QuickLaunchController implements CoreStartable,
+     }
+ 
+     private synchronized void startInputMonitoring() {
++        mPendingStopInputMonitoring = false;
++        mMainHandler.removeCallbacks(mDeferredStopInputRunnable);
+         if (mInputMonitor != null) {
+             return;
+         }
+@@ -454,12 +459,17 @@ public class QuickLaunchController implements CoreStartable,
+                     Looper.getMainLooper()) {
+                 @Override
+                 public void onInputEvent(InputEvent event) {
++                    mHandlingInputEvent = true;
+                     try {
+                         if (event instanceof MotionEvent) {
+                             handleMotionEvent((MotionEvent) event);
+                         }
+                     } finally {
++                        mHandlingInputEvent = false;
+                         finishInputEvent(event, true);
++                        if (mPendingStopInputMonitoring) {
++                            mMainHandler.post(mDeferredStopInputRunnable);
++                        }
+                     }
+                 }
+             };
+@@ -469,8 +479,23 @@ public class QuickLaunchController implements CoreStartable,
+         }
+     }
+ 
++    private synchronized void stopInputMonitoringIfPending() {
++        if (!mPendingStopInputMonitoring) {
++            return;
++        }
++        mPendingStopInputMonitoring = false;
++        stopInputMonitoring();
++    }
++
+     private synchronized void stopInputMonitoring() {
+         mPointerDown = false;
++        if (mHandlingInputEvent) {
++            // Defer disposal until finishInputEvent(event, true) completes to keep the channel intact.
++            mPendingStopInputMonitoring = true;
++            return;
++        }
++        mPendingStopInputMonitoring = false;
++        mMainHandler.removeCallbacks(mDeferredStopInputRunnable);
+         if (mInputEventReceiver != null) {
+             mInputEventReceiver.dispose();
+             mInputEventReceiver = null;
+diff --git a/services/core/java/com/android/server/display/DisplayDeviceConfig.java b/services/core/java/com/android/server/display/DisplayDeviceConfig.java
+index 4fee6d3c4ad27..f67b02a3c3fe5 100644
+--- a/services/core/java/com/android/server/display/DisplayDeviceConfig.java
++++ b/services/core/java/com/android/server/display/DisplayDeviceConfig.java
+@@ -1215,7 +1215,8 @@ public class DisplayDeviceConfig {
+      * @return true if there is sdrHdrRatioMap, false otherwise.
+      */
+     public boolean hasSdrToHdrRatioSpline() {
+-        return mHbmData != null && mHbmData.sdrToHdrRatioSpline != null;
++        return (mHbmData != null && mHbmData.sdrToHdrRatioSpline != null)
++                || (mHdrBrightnessData != null && mHdrBrightnessData.sdrToHdrRatioSpline != null);
+     }
+ 
+     /**
+@@ -1226,7 +1227,10 @@ public class DisplayDeviceConfig {
+      */
+     public float getHdrBrightnessFromSdr(float brightness, float maxDesiredHdrSdrRatio,
+             float ratioScaleFactor) {
+-        Spline sdrToHdrSpline = mHbmData != null ? mHbmData.sdrToHdrRatioSpline : null;
++        Spline sdrToHdrSpline = mHdrBrightnessData != null
++                && mHdrBrightnessData.sdrToHdrRatioSpline != null
++                ? mHdrBrightnessData.sdrToHdrRatioSpline
++                : (mHbmData != null ? mHbmData.sdrToHdrRatioSpline : null);
+         return getHdrBrightnessFromSdr(brightness, maxDesiredHdrSdrRatio, ratioScaleFactor,
+                 sdrToHdrSpline);
+     }
+@@ -1997,6 +2001,23 @@ public class DisplayDeviceConfig {
+         if (mDensityMapping == null) {
+             loadDensityMapping(defaultConfig);
+         }
++        if (mHdrBrightnessData == null && defaultConfig.getHdrBrightnessConfig() != null) {
++            try {
++                Function<HighBrightnessMode, Float> transitionPointProvider = (hbm) -> {
++                    float transitionPointBacklightScale = hbm.getTransitionPoint_all().floatValue();
++                    if (transitionPointBacklightScale >= mBacklightMaximum) {
++                        throw new IllegalArgumentException("HBM transition point invalid. "
++                                + transitionPointBacklightScale + " is not less than "
++                                + mBacklightMaximum);
++                    }
++                    return getBrightnessFromBacklight(transitionPointBacklightScale);
++                };
++                mHdrBrightnessData = HdrBrightnessData.loadConfig(defaultConfig,
++                        transitionPointProvider);
++            } catch (RuntimeException e) {
++                Slog.e(TAG, "Failed to load secondary HDR brightness config", e);
++            }
++        }
+     }
+ 
+     private void loadName(DisplayConfiguration config) {
+diff --git a/services/core/java/com/android/server/display/LocalDisplayAdapter.java b/services/core/java/com/android/server/display/LocalDisplayAdapter.java
+index a73e437b33d4c..ce98754d09a80 100644
+--- a/services/core/java/com/android/server/display/LocalDisplayAdapter.java
++++ b/services/core/java/com/android/server/display/LocalDisplayAdapter.java
+@@ -860,6 +860,12 @@ final class LocalDisplayAdapter extends DisplayAdapter {
+                 mInfo.brightnessMaximum = getDisplayDeviceConfig().getBrightnessMaximum();
+                 mInfo.brightnessDefault = getDisplayDeviceConfig().getBrightnessDefault();
+                 mInfo.brightnessDim = getDisplayDeviceConfig().getBrightnessDim();
++                if (Float.isNaN(mCurrentHdrSdrRatio)
++                        && getDisplayDeviceConfig().hasSdrToHdrRatioSpline()
++                        && (mBacklightAdapter.mUseSurfaceControlBrightness
++                                || mBacklightAdapter.mForceSurfaceControl)) {
++                    mCurrentHdrSdrRatio = 1.0f;
++                }
+                 mInfo.hdrSdrRatio = mCurrentHdrSdrRatio;
+             }
+             return mInfo;
+@@ -1072,11 +1078,16 @@ final class LocalDisplayAdapter extends DisplayAdapter {
+ 
+                     void handleHdrSdrNitsChanged(float displayNits, float sdrNits) {
+                         final float newHdrSdrRatio;
++                        final boolean canReportHdrSdrRatio =
++                                mBacklightAdapter.mUseSurfaceControlBrightness
++                                        || mBacklightAdapter.mForceSurfaceControl;
+                         if (displayNits != INVALID_NITS && sdrNits != INVALID_NITS
+-                            && (mBacklightAdapter.mUseSurfaceControlBrightness ||
+-                                mBacklightAdapter.mForceSurfaceControl)) {
++                                && canReportHdrSdrRatio) {
+                             // Ensure the ratio stays >= 1.0f as values below that are nonsensical
+                             newHdrSdrRatio = Math.max(1.f, displayNits / sdrNits);
++                        } else if (canReportHdrSdrRatio
++                                && getDisplayDeviceConfig().hasSdrToHdrRatioSpline()) {
++                            newHdrSdrRatio = 1.0f;
+                         } else {
+                             newHdrSdrRatio = Float.NaN;
+                         }
+diff --git a/services/core/java/com/android/server/display/config/HdrBrightnessData.java b/services/core/java/com/android/server/display/config/HdrBrightnessData.java
+index 751ab307c4003..41061cd95da3f 100644
+--- a/services/core/java/com/android/server/display/config/HdrBrightnessData.java
++++ b/services/core/java/com/android/server/display/config/HdrBrightnessData.java
+@@ -178,7 +178,9 @@ public class HdrBrightnessData {
+             return getFallbackData(hbmConfig, transitionPointProvider);
+         }
+ 
+-        List<NonNegativeFloatToFloatPoint> points = hdrConfig.getBrightnessMap().getPoint();
++        NonNegativeFloatToFloatMap brightnessMap = hdrConfig.getBrightnessMap();
++        List<NonNegativeFloatToFloatPoint> points =
++                brightnessMap != null ? brightnessMap.getPoint() : Collections.emptyList();
+         Map<Float, Float> brightnessLimits = new HashMap<>();
+         for (NonNegativeFloatToFloatPoint point: points) {
+             brightnessLimits.put(point.getFirst().floatValue(), point.getSecond().floatValue());

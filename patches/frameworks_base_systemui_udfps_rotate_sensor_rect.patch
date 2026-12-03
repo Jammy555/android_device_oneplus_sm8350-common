@@ -1,0 +1,40 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsControllerOverlay.kt b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsControllerOverlay.kt
+index be941a1949a96..4753a71206445 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsControllerOverlay.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsControllerOverlay.kt
+@@ -359,7 +359,7 @@ constructor(
+                                         udfpsOverlayInteractor = udfpsOverlayInteractor,
+                                     )
+                             }
+-                            sensorRect = sensorBounds
++                            sensorRect = Rect(sensorBounds)
+                         }
+ 
+                 getTouchOverlay()?.apply {
+@@ -448,8 +448,8 @@ constructor(
+ 
+     fun updateOverlayParams(updatedOverlayParams: UdfpsOverlayParams) {
+         overlayParams = updatedOverlayParams
+-        sensorBounds = updatedOverlayParams.sensorBounds
+-        overlayTouchView?.sensorRect = updatedOverlayParams.sensorBounds
++        sensorBounds = Rect(updatedOverlayParams.sensorBounds)
++        overlayTouchView?.sensorRect = Rect(sensorBounds)
+         getTouchOverlay()?.let {
+             if (addViewRunnable == null) {
+                 // Only updateViewLayout if there's no pending view to add to WM.
+@@ -547,6 +547,7 @@ constructor(
+             }
+ 
+         val rot = overlayParams.rotation
++        sensorBounds = Rect(overlayParams.sensorBounds)
+         if (rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270) {
+             if (!shouldRotate()) {
+                 Log.v(
+@@ -574,6 +575,7 @@ constructor(
+                 )
+             }
+         }
++        overlayTouchView?.sensorRect = Rect(sensorBounds)
+ 
+         x = rotatedBounds.left - paddingX
+         y = rotatedBounds.top - paddingY

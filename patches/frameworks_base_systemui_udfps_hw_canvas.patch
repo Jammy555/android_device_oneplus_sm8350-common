@@ -1,0 +1,30 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsSurfaceView.java b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsSurfaceView.java
+index dae25f71af0f9..be505c43beecf 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsSurfaceView.java
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/UdfpsSurfaceView.java
+@@ -21,8 +21,10 @@ import android.annotation.Nullable;
+ import android.content.Context;
+ import android.graphics.drawable.Drawable;
+ import android.graphics.Canvas;
++import android.graphics.Color;
+ import android.graphics.Paint;
+ import android.graphics.PixelFormat;
++import android.graphics.PorterDuff;
+ import android.graphics.RectF;
+ import android.util.AttributeSet;
+ import android.util.Log;
+@@ -140,7 +142,13 @@ public class UdfpsSurfaceView extends SurfaceView implements SurfaceHolder.Callb
+         }
+         Canvas canvas = null;
+         try {
+-            canvas = mHolder.lockCanvas();
++            // Use hardware canvas so gralloc allocates UBWC, required by SM8350 DPU inline rotation.
++            canvas = mHolder.lockHardwareCanvas();
++            if (canvas == null) {
++                Log.e(TAG, "drawIlluminationDot | lockHardwareCanvas returned null.");
++                return;
++            }
++            canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
+             mUdfpsIconPressed.setBounds(
+                     Math.round(sensorRect.left),
+                     Math.round(sensorRect.top),

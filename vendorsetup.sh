@@ -80,6 +80,9 @@ apply_patch "frameworks/base" "frameworks_base_systemui_slider_haptics_single_ti
 apply_patch "frameworks/libs/systemui" "frameworks_libs_systemui_msdl_drag_continuous_single_tick.patch" "MSDL: use single LOW_TICK instead of 5-tick burst for DRAG_INDICATOR_CONTINUOUS"
 apply_patch "frameworks/base" "frameworks_base_audio_bt_a2dp_sharing_software_route.patch" "AudioService: route a shared A2DP sink to the software Bluetooth module"
 apply_patch "frameworks/base" "frameworks_base_settings_gameprops_early_bind_safety.patch" "Settings & GameProps: guard early process bind against premature SettingsProvider init and watch feature NPE"
+apply_patch "frameworks/base" "frameworks_base_systemui_udfps_rotate_sensor_rect.patch" "SystemUI: copy and rotate UDFPS sensorRect in UdfpsControllerOverlay"
+apply_patch "frameworks/base" "frameworks_base_systemui_udfps_hw_canvas.patch" "SystemUI: draw UDFPS illumination dot via hardware canvas for UBWC inline rotation"
+apply_patch "frameworks/base" "frameworks_base_hdr_brightness_and_ui_stability.patch" "DisplayDeviceConfig, QuickLaunch & GraphicsEnvironment: enable secondary HDR brightness curve, defer input monitor disposal, and guard null ANGLE resources"
 
 # Apply patches to frameworks/native
 apply_patch "frameworks/native" "frameworks_native_ahardwarebuffer_qti_p010_venus.patch" "libnativewindow: treat QTI YCbCr_420_P010_VENUS as YUV in lockPlanes"
