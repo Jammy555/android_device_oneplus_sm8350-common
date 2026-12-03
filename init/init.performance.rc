@@ -18,8 +18,18 @@ on boot
 
     # Storage
     chown system system /sys/block/sda/queue/scheduler
+    chown system system /sys/block/sdb/queue/scheduler
+    chown system system /sys/block/sdc/queue/scheduler
+    chown system system /sys/block/sdd/queue/scheduler
+    chown system system /sys/block/sde/queue/scheduler
+    chown system system /sys/block/sdf/queue/scheduler
     chown system system /sys/class/scsi_host/host0/../../../clkscale_enable
     chmod 0664 /sys/block/sda/queue/scheduler
+    chmod 0664 /sys/block/sdb/queue/scheduler
+    chmod 0664 /sys/block/sdc/queue/scheduler
+    chmod 0664 /sys/block/sdd/queue/scheduler
+    chmod 0664 /sys/block/sde/queue/scheduler
+    chmod 0664 /sys/block/sdf/queue/scheduler
     chmod 0664 /sys/class/scsi_host/host0/../../../clkscale_enable
 
     # CPU Little (policy0)
