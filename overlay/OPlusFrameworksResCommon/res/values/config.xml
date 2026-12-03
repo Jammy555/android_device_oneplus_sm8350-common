@@ -55,11 +55,29 @@
     <bool name="config_enableWcgMode">true</bool>
 
     <!-- Indicate available ColorDisplayManager.COLOR_MODE_xxx. -->
+    <!-- List of color modes supported by the display.
+         0 = sRGB, 1 = Saturated P3, 2 = Native, 3 = Display P3 -->
     <integer-array name="config_availableColorModes">
         <item>0</item>
-        <item>256</item>
-        <item>258</item>
-        <item>259</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </integer-array>
+
+    <!-- Lock SDR composition color space per mode so SurfaceFlinger avoids
+         per-app sRGB (7) <-> Display-P3 (9) hardware LUT shifts while still
+         color-managing content and preserving automatic HDR10/HLG switching. -->
+    <integer-array name="config_displayCompositionColorModes">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+    </integer-array>
+    <integer-array name="config_displayCompositionColorSpaces">
+        <item>7</item> <!-- COLOR_MODE_SRGB (Natural) -->
+        <item>9</item> <!-- COLOR_MODE_DISPLAY_P3 (Boosted) -->
+        <item>0</item> <!-- COLOR_MODE_NATIVE (Native / Unmanaged) -->
+        <item>9</item> <!-- COLOR_MODE_DISPLAY_P3 (Adaptive) -->
     </integer-array>
 
     <!-- See AmbientSensor.AmbientColorTemperatureSensor.
@@ -111,6 +129,40 @@
         <item>10000</item>
     </integer-array>
 
+    <integer-array name="config_displayWhiteBalanceStrongAmbientColorTemperatures">
+        <item>2500</item>
+        <item>2750</item>
+        <item>3000</item>
+        <item>3250</item>
+        <item>3500</item>
+        <item>3750</item>
+        <item>4000</item>
+        <item>4250</item>
+        <item>4500</item>
+        <item>4750</item>
+        <item>5000</item>
+        <item>5250</item>
+        <item>5500</item>
+        <item>5750</item>
+        <item>6000</item>
+        <item>6250</item>
+        <item>6500</item>
+        <item>6750</item>
+        <item>7000</item>
+        <item>7250</item>
+        <item>7500</item>
+        <item>7750</item>
+        <item>8000</item>
+        <item>8250</item>
+        <item>8500</item>
+        <item>8750</item>
+        <item>9000</item>
+        <item>9250</item>
+        <item>9500</item>
+        <item>9750</item>
+        <item>10000</item>
+    </integer-array>
+
     <!-- See DisplayWhiteBalanceThrottler.
          The decrease threshold values, throttled if value > value * (1 - threshold). Must be
          non-empty, the same length as config_displayWhiteBalanceBaseThresholds, and contain
@@ -125,6 +177,26 @@
          non-negative numbers. -->
     <array name="config_displayWhiteBalanceIncreaseThresholds">
         <item>0.05</item>
+    </array>
+
+    <!-- See DisplayWhiteBalanceController.
+         Non-empty strictly increasing high-light lux -> bias lookup tables matching
+         default low-light ceiling (10.0 lux) to satisfy LinearSpline bounds. -->
+    <array name="config_displayWhiteBalanceHighLightAmbientBrightnesses">
+        <item>10000.0</item>
+        <item>100000.0</item>
+    </array>
+    <array name="config_displayWhiteBalanceHighLightAmbientBrightnessesStrong">
+        <item>10000.0</item>
+        <item>100000.0</item>
+    </array>
+    <array name="config_displayWhiteBalanceHighLightAmbientBiases">
+        <item>0.0</item>
+        <item>1.0</item>
+    </array>
+    <array name="config_displayWhiteBalanceHighLightAmbientBiasesStrong">
+        <item>0.0</item>
+        <item>1.0</item>
     </array>
 
     <!-- Flag specifying whether WFC over IMS should be available for carrier: independent of
