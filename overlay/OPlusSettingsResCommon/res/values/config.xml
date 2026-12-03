@@ -33,6 +33,9 @@
 
     <string name="pickup_sensor" translatable="false">android.sensor.tilt_detector</string>
 
+    <!-- The number of vibration intensity levels supported by the device. -->
+    <integer name="config_vibration_supported_intensity_levels">3</integer>
+
     <!-- Sensor trigger values -->
     <item name="pickup_sensor_value" format="float" type="dimen">0.0</item>
 

@@ -1,0 +1,101 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt b/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt
+index 20d6cdf86241f..dc2d9f427a52e 100644
+--- a/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt
++++ b/packages/SystemUI/src/com/android/systemui/brightness/ui/compose/BrightnessSlider.kt
+@@ -213,7 +213,7 @@ fun BrightnessSlider(
+     val contentDescription = stringResource(R.string.accessibility_brightness)
+     val interactionSource = remember { MutableInteractionSource() }
+ 
+-    val hapticStepFraction = 0.1f
++    val hapticStepFraction = 0.05f
+     var lastHapticStep by remember(gammaValue) {
+         mutableFloatStateOf(
+             stepForValue(gammaValue, valueRange, hapticStepFraction)
+diff --git a/packages/SystemUI/src/com/android/systemui/haptics/slider/SliderHapticFeedbackConfig.kt b/packages/SystemUI/src/com/android/systemui/haptics/slider/SliderHapticFeedbackConfig.kt
+index 966c2a112e65e..30ce16ebe48f4 100644
+--- a/packages/SystemUI/src/com/android/systemui/haptics/slider/SliderHapticFeedbackConfig.kt
++++ b/packages/SystemUI/src/com/android/systemui/haptics/slider/SliderHapticFeedbackConfig.kt
+@@ -26,7 +26,7 @@ data class SliderHapticFeedbackConfig(
+     /** Interpolator factor for progress-based vibration scale interpolations. Must be positive */
+     val progressInterpolatorFactor: Float = 1f,
+     /** Minimum vibration scale for vibrations based on slider progress */
+-    @FloatRange(from = 0.0, to = 1.0) val progressBasedDragMinScale: Float = 0.10f,
++    @FloatRange(from = 0.0, to = 1.0) val progressBasedDragMinScale: Float = 0.45f,
+     /** Maximum vibration scale for vibrations based on slider progress */
+     @FloatRange(from = 0.0, to = 1.0) val progressBasedDragMaxScale: Float = 0.85f,
+     /** Additional vibration scaling due to velocity */
+@@ -34,9 +34,9 @@ data class SliderHapticFeedbackConfig(
+     /** Additional time delta to wait between drag texture vibrations */
+     @FloatRange(from = 0.0) val deltaMillisForDragInterval: Float = 0f,
+     /** Progress threshold beyond which a new drag texture is delivered */
+-    @FloatRange(from = 0.0, to = 1.0) val deltaProgressForDragThreshold: Float = 0.015f,
++    @FloatRange(from = 0.0, to = 1.0) val deltaProgressForDragThreshold: Float = 0.05f,
+     /** Number of low ticks in a drag texture composition. This is not expected to change */
+-    val numberOfLowTicks: Int = 5,
++    val numberOfLowTicks: Int = 1,
+     /** Maximum velocity allowed for vibration scaling. This is not expected to change. */
+     val maxVelocityToScale: Float = 2000f, /* In units/sec. The default units are pixels */
+     /** Axis to use when computing velocity. Must be the same as the slider's axis of movement */
+@@ -44,7 +44,7 @@ data class SliderHapticFeedbackConfig(
+     /** Vibration scale at the upper bookend of the slider */
+     @FloatRange(from = 0.0, to = 1.0) val upperBookendScale: Float = 1f,
+     /** Vibration scale at the lower bookend of the slider */
+-    @FloatRange(from = 0.0, to = 1.0) val lowerBookendScale: Float = 0.05f,
++    @FloatRange(from = 0.0, to = 1.0) val lowerBookendScale: Float = 0.35f,
+     /** Exponent for power function compensation */
+     @FloatRange(from = 0.0, fromInclusive = false) val exponent: Float = 0.80f,
+     /** The step-size that defines the slider quantization. Zero represents a continuous slider */
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/VolumeDialogImpl.java b/packages/SystemUI/src/com/android/systemui/volume/VolumeDialogImpl.java
+index c913a3d6934bf..a17071166ea3e 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/VolumeDialogImpl.java
++++ b/packages/SystemUI/src/com/android/systemui/volume/VolumeDialogImpl.java
+@@ -3102,16 +3102,16 @@ public class VolumeDialogImpl implements VolumeDialog, Dumpable,
+                 new SliderHapticFeedbackConfig(
+                 /* velocityInterpolatorFactor= */ 1f,
+                 /* progressInterpolatorFactor= */ 1f,
+-                /* progressBasedDragMinScale= */ 0.10f,
++                /* progressBasedDragMinScale= */ 0.45f,
+                 /* progressBasedDragMaxScale= */ 0.85f,
+                 /* additionalVelocityMaxBump= */ 0.25f,
+                 /* deltaMillisForDragInterval= */ 0f,
+                 /* deltaProgressForDragThreshold= */ 0.05f,
+-                /* numberOfLowTicks= */ 4,
++                /* numberOfLowTicks= */ 1,
+                 /* maxVelocityToScale= */ 200,
+                 /* velocityAxis= */ MotionEvent.AXIS_Y,
+                 /* upperBookendScale= */ 1f,
+-                /* lowerBookendScale= */ 0.05f,
++                /* lowerBookendScale= */ 0.35f,
+                 /* exponent= */ 0.80f,
+                 /* sliderStepSize = */ 0f,
+                 /* filter =*/new SliderHapticFeedbackFilter());
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/haptics/ui/VolumeHapticsConfigsProvider.kt b/packages/SystemUI/src/com/android/systemui/volume/haptics/ui/VolumeHapticsConfigsProvider.kt
+index 75f032ad5374a..00a26f0bb55d9 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/haptics/ui/VolumeHapticsConfigsProvider.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/haptics/ui/VolumeHapticsConfigsProvider.kt
+@@ -38,11 +38,11 @@ object VolumeHapticsConfigsProvider {
+             // Create a set of continuous configs
+             hapticFeedbackConfig =
+                 SliderHapticFeedbackConfig(
+-                    progressBasedDragMinScale = 0.1f,
++                    progressBasedDragMinScale = 0.45f,
+                     progressBasedDragMaxScale = 0.85f,
+                     additionalVelocityMaxBump = 0.25f,
+-                    deltaProgressForDragThreshold = 0.02f,
+-                    numberOfLowTicks = 4,
++                    deltaProgressForDragThreshold = 0.05f,
++                    numberOfLowTicks = 1,
+                     maxVelocityToScale = 0.5f, /* slider progress(from 0 to 1) per sec */
+                     filter = filter,
+                 )
+@@ -55,8 +55,8 @@ object VolumeHapticsConfigsProvider {
+             // Create a set of discrete configs
+             hapticFeedbackConfig =
+                 SliderHapticFeedbackConfig(
+-                    lowerBookendScale = 0.2f,
+-                    progressBasedDragMinScale = 0.2f,
++                    lowerBookendScale = 0.35f,
++                    progressBasedDragMinScale = 0.45f,
+                     progressBasedDragMaxScale = 0.85f,
+                     deltaProgressForDragThreshold = 0f,
+                     additionalVelocityMaxBump = 0.25f,

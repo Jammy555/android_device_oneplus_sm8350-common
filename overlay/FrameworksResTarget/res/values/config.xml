@@ -124,6 +124,13 @@
     <!-- Whether the device supports Smart Pixels -->
     <bool name="config_supportSmartPixels">true</bool>
 
+    <!-- Vibration intensity scale factors for LOW / MEDIUM / HIGH (applied with V2 scaling curve) -->
+    <string-array name="config_vibrationIntensityScaleFactors" translatable="false">
+        <item>0.35</item>
+        <item>0.75</item>
+        <item>1.80</item>
+    </string-array>
+
     <!-- Allow automatic adjusting of the screen brightness while dozing in low power state. -->
     <bool name="config_allowAutoBrightnessWhileDozing">true</bool>
 </resources>

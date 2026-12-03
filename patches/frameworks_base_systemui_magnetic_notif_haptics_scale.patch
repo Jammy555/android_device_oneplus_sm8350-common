@@ -1,0 +1,54 @@
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/MagneticNotificationRowManagerImpl.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/MagneticNotificationRowManagerImpl.kt
+index a8a1c0e5a3347..3fba82225f011 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/MagneticNotificationRowManagerImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/MagneticNotificationRowManagerImpl.kt
+@@ -250,23 +250,26 @@ constructor(
+                 it.setMagneticTranslation(targetTranslation)
+             }
+         }
+-        playPullHaptics(mappedTranslation = translation * swipedRowMultiplier, canSwipedBeDismissed)
++        playPullHaptics(translation = translation, canSwipedBeDismissed = canSwipedBeDismissed)
+     }
+ 
+-    private fun playPullHaptics(mappedTranslation: Float, canSwipedBeDismissed: Boolean) {
++    private fun playPullHaptics(translation: Float, canSwipedBeDismissed: Boolean) {
+         val currentTime = systemClock.elapsedRealtime()
+         if ((currentTime - lastVibrationTime) < VIBRATION_TIME_THRESHOLD) return
++        val normalizedTranslation = (abs(translation) / magneticDetachThreshold).coerceIn(0f, 1f)
++        if (!(normalizedTranslation > 0f)) return
+         lastVibrationTime = currentTime
+-        val normalizedTranslation = abs(mappedTranslation) / magneticDetachThreshold
+         val scaleFactor =
+             if (canSwipedBeDismissed) {
+                 WEAK_VIBRATION_SCALE
+             } else {
+                 STRONG_VIBRATION_SCALE
+             }
+-        val vibrationScale = scaleFactor * normalizedTranslation.pow(VIBRATION_SCALE_EXPONENT)
+         val compensatedScale =
+-            vibrationScale.pow(VIBRATION_PERCEPTION_EXPONENT).coerceAtMost(maximumValue = 1f)
++            (MIN_VIBRATION_SCALE +
++                (scaleFactor - MIN_VIBRATION_SCALE) *
++                    normalizedTranslation.pow(VIBRATION_SCALE_EXPONENT))
++                .coerceIn(0f, 1f)
+         if (Flags.msdlFeedback()) {
+             msdlPlayer.playToken(
+                 MSDLToken.DRAG_INDICATOR_CONTINUOUS,
+@@ -587,12 +590,11 @@ constructor(
+                 .setUsage(VibrationAttributes.USAGE_TOUCH)
+                 .setFlags(VibrationAttributes.FLAG_PIPELINED_EFFECT)
+                 .build()
+-        private const val WEAK_VIBRATION_SCALE = 0.2f
+-        private const val STRONG_VIBRATION_SCALE = 0.4f
+-        // Exponent applied to a normalized translation to make the linear translation exponential
+-        private const val VIBRATION_SCALE_EXPONENT = 1.27f
+-        // Exponent applied to a vibration scale to compensate for human vibration perception
+-        private const val VIBRATION_PERCEPTION_EXPONENT = 1 / 0.89f
++        private const val MIN_VIBRATION_SCALE = 0.55f
++        private const val WEAK_VIBRATION_SCALE = 0.80f
++        private const val STRONG_VIBRATION_SCALE = 0.95f
++        // Exponent applied to normalized swipe translation (matches SliderHapticFeedbackConfig)
++        private const val VIBRATION_SCALE_EXPONENT = 0.85f
+         // How much time we wait (in milliseconds) before we play a new pulling vibration
+         private const val VIBRATION_TIME_THRESHOLD = 60
+         // The number of LOW_TICK primitives in a pulling vibration

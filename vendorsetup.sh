@@ -73,6 +73,11 @@ apply_patch "frameworks/base" "frameworks_base_appwidget_no_state_load_while_loc
 apply_patch "frameworks/base" "frameworks_base_camera2_remember_missing_vendor_tags.patch" "camera2: remember a metadata key whose tag does not exist to eliminate lookup flooding"
 apply_patch "frameworks/base" "frameworks_base_alarm_manager_wake_only_epollwakeup.patch" "AlarmManager: only genuine wake alarms need kernel wakeup sources"
 apply_patch "frameworks/base" "frameworks_base_textinterpolator_lockscreen_clock_glyph_exception.patch" "TextInterpolator: Catch and ignore inconsistent glyph layout exceptions in lockscreen clock"
+apply_patch "frameworks/base" "frameworks_base_systemui_magnetic_notif_haptics_scale.patch" "SystemUI: widen magnetic notification pull haptic scale for 3-level LRA contrast" || { return 1 2>/dev/null || exit 1; }
+apply_patch "frameworks/base" "frameworks_base_vibrator_empty_frequency_profile.patch" "VibratorInfo: skip error log for canonical empty FrequencyProfile"
+apply_patch "frameworks/base" "frameworks_base_vibrator_unknown_usage_fallback.patch" "VibrationSettings: fallback USAGE_UNKNOWN to haptic intensity when media vibration is off"
+apply_patch "frameworks/base" "frameworks_base_systemui_slider_haptics_single_tick.patch" "SystemUI: match volume slider single-tick and 5% brightness haptics to QS bar"
+apply_patch "frameworks/libs/systemui" "frameworks_libs_systemui_msdl_drag_continuous_single_tick.patch" "MSDL: use single LOW_TICK instead of 5-tick burst for DRAG_INDICATOR_CONTINUOUS"
 apply_patch "frameworks/base" "frameworks_base_audio_bt_a2dp_sharing_software_route.patch" "AudioService: route a shared A2DP sink to the software Bluetooth module"
 apply_patch "frameworks/base" "frameworks_base_settings_gameprops_early_bind_safety.patch" "Settings & GameProps: guard early process bind against premature SettingsProvider init and watch feature NPE"
 

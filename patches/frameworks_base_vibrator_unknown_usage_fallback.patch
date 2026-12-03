@@ -1,0 +1,17 @@
+diff --git a/services/core/java/com/android/server/vibrator/VibrationSettings.java b/services/core/java/com/android/server/vibrator/VibrationSettings.java
+index b7738a3d3f410..acb323508f03d 100644
+--- a/services/core/java/com/android/server/vibrator/VibrationSettings.java
++++ b/services/core/java/com/android/server/vibrator/VibrationSettings.java
+@@ -582,7 +582,11 @@ final class VibrationSettings {
+             mCurrentVibrationIntensities.put(USAGE_ALARM, alarmIntensity);
+             mCurrentVibrationIntensities.put(USAGE_NOTIFICATION, notificationIntensity);
+             mCurrentVibrationIntensities.put(USAGE_MEDIA, mediaIntensity);
+-            mCurrentVibrationIntensities.put(USAGE_UNKNOWN, mediaIntensity);
++            // Fall back USAGE_UNKNOWN (e.g. legacy Vibrator.vibrate() calls) to touch/haptic
++            // intensity when media vibration is muted, while still honoring master vibrate_on.
++            mCurrentVibrationIntensities.put(USAGE_UNKNOWN,
++                    mediaIntensity != Vibrator.VIBRATION_INTENSITY_OFF
++                            ? mediaIntensity : hapticFeedbackIntensity);
+             mCurrentVibrationIntensities.put(USAGE_RINGTONE, ringIntensity);
+             mCurrentVibrationIntensities.put(USAGE_GESTURE_INPUT, gestureInputIntensity);
+ 

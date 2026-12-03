@@ -1,0 +1,26 @@
+diff --git a/msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt b/msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt
+index 81979a2..36c4443 100644
+--- a/msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt
++++ b/msdllib/src/com/google/android/msdl/data/repository/MSDLRepositoryImpl.kt
+@@ -263,18 +263,14 @@ internal class MSDLRepositoryImpl : MSDLRepository {
+                 HapticToken.DRAG_INDICATOR_CONTINUOUS to
+                     MSDLHapticData {
+                         HapticComposition(
+-                            List(size = 5) {
++                            listOf(
+                                 HapticCompositionPrimitive(
+                                     VibrationEffect.Composition.PRIMITIVE_LOW_TICK,
+-                                    scale = 0.3f,
++                                    scale = 0.35f,
+                                     delayMillis = 0,
+                                 )
+-                            },
+-                            VibrationEffect.createWaveform(
+-                                longArrayOf(10, 20, 20, 10),
+-                                intArrayOf(10, 30, 50, 10),
+-                                -1,
+                             ),
++                            VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK),
+                         )
+                     },
+                 HapticToken.DRAG_INDICATOR_DISCRETE to
