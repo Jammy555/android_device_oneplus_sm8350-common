@@ -1,0 +1,17 @@
+diff --git a/gralloc/gr_utils.cpp b/gralloc/gr_utils.cpp
+index 8a1f1b43..853a8858 100644
+--- a/gralloc/gr_utils.cpp
++++ b/gralloc/gr_utils.cpp
+@@ -1156,7 +1156,11 @@ int GetAlignedWidthAndHeight(const BufferInfo &info, unsigned int *alignedw,
+           return 0;
+         }
+         alignment = AdrenoMemInfo::GetInstance()->GetGpuPixelAlignment();
+-        aligned_w = ALIGN(width, alignment);
++        // YV12 chroma is horizontally subsampled by 2; align luma width to
++        // 2 * alignment (128 on Adreno 6xx) so c_stride = aligned_w / 2 meets
++        // Adreno 6xx 64-byte linear texture pitch granularity in Vulkan.
++        uint32_t yv12_align = (alignment >= 16) ? (alignment * 2) : 16;
++        aligned_w = ALIGN(width, yv12_align);
+       } else {
+         aligned_w = ALIGN(width, 16);
+       }

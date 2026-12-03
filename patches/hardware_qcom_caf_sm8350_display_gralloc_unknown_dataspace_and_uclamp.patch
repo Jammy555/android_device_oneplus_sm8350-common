@@ -1,0 +1,39 @@
+diff --git a/gralloc/gr_buf_mgr.cpp b/gralloc/gr_buf_mgr.cpp
+index f1ecc43e..fcfdc0c9 100644
+--- a/gralloc/gr_buf_mgr.cpp
++++ b/gralloc/gr_buf_mgr.cpp
+@@ -1624,17 +1656,23 @@ Error BufferManager::SetMetadata(private_handle_t *handle, int64_t metadatatype_
+     case QTI_PRIVATE_FLAGS:
+     case QTI_ALIGNED_WIDTH_IN_PIXELS:
+     case QTI_ALIGNED_HEIGHT_IN_PIXELS:
++    case (int64_t)StandardMetadataType::STRIDE:
+       return Error::UNSUPPORTED;
+     case (int64_t)StandardMetadataType::DATASPACE:
+       Dataspace dataspace;
+       if (android::gralloc4::decodeDataspace(in, &dataspace)) {
+         return Error::UNSUPPORTED;
+       }
+-      dataspaceToColorMetadata(dataspace, &metadata->color);
++      // Avoid setting standard dataspace flag for unknown/invalid dataspace
++      if (dataspaceToColorMetadata(dataspace, &metadata->color) != Error::NONE) {
++        return Error::NONE;
++      }
+       break;
+     case (int64_t)StandardMetadataType::BLEND_MODE:
+       BlendMode mode;
+-      android::gralloc4::decodeBlendMode(in, &mode);
++      if (android::gralloc4::decodeBlendMode(in, &mode)) {
++        return Error::UNSUPPORTED;
++      }
+       metadata->blendMode = (int32_t)mode;
+       break;
+     case (int64_t)StandardMetadataType::SMPTE2086: {
+diff --git a/gralloc/vendor.qti.hardware.display.allocator-service.rc b/gralloc/vendor.qti.hardware.display.allocator-service.rc
+index ca2c7b99..b3e80026 100644
+--- a/gralloc/vendor.qti.hardware.display.allocator-service.rc
++++ b/gralloc/vendor.qti.hardware.display.allocator-service.rc
+@@ -4,3 +4,4 @@ service vendor.qti.hardware.display.allocator /vendor/bin/hw/vendor.qti.hardware
+     group graphics drmrpc
+     capabilities SYS_NICE
+     onrestart restart surfaceflinger
++    task_profiles ProcessCapacityHigh HighPerformance

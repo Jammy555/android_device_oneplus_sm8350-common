@@ -1,0 +1,128 @@
+diff --git a/composer/hwc_layers.cpp b/composer/hwc_layers.cpp
+index db2eece5..63be9e63 100644
+--- a/composer/hwc_layers.cpp
++++ b/composer/hwc_layers.cpp
+@@ -626,10 +626,16 @@ HWC2::Error HWCLayer::SetLayerVisibleRegion(hwc_region_t visible) {
+ HWC2::Error HWCLayer::SetLayerZOrder(uint32_t z) {
+   if (z_ != z) {
+ #ifdef UDFPS_ZPOS
++#ifdef FOD_PRESSED_LAYER_ZORDER
+     if (z & FOD_PRESSED_LAYER_ZORDER) {
+       fod_pressed_ = true;
+       z &= ~FOD_PRESSED_LAYER_ZORDER;
++    } else {
++      fod_pressed_ = false;
+     }
++#else
++    fod_pressed_ = (z == 0x41000033u);
++#endif
+ #endif
+ 
+     geometry_changes_ |= kZOrder;
+diff --git a/libdrmutils/drm_interface.h b/libdrmutils/drm_interface.h
+index b0510d34..d77adf80 100644
+--- a/libdrmutils/drm_interface.h
++++ b/libdrmutils/drm_interface.h
+@@ -435,6 +435,12 @@ enum struct DRMOps {
+    *      uint32_t - colorspace value bit-mask
+    */
+   CONNECTOR_SET_COLORSPACE,
++  /*
++   * Op: Sets plane custom metadata (e.g. Oplus PLANE_CUST for UDFPS layer tagging)
++   * Arg: uint32_t - Plane ID
++   *      uint32_t - custom mode value
++   */
++  PLANE_SET_CUSTOM,
+ };
+ 
+ enum struct DRMRotation {
+diff --git a/sde-drm/drm_atomic_req.cpp b/sde-drm/drm_atomic_req.cpp
+index c4761429..db6450d4 100644
+--- a/sde-drm/drm_atomic_req.cpp
++++ b/sde-drm/drm_atomic_req.cpp
+@@ -83,7 +83,8 @@ int DRMAtomicReq::Perform(DRMOps opcode, uint32_t obj_id, ...) {
+     case DRMOps::PLANE_SET_EXCL_RECT:
+     case DRMOps::PLANE_SET_INVERSE_PMA:
+     case DRMOps::PLANE_SET_DGM_CSC_CONFIG:
+-    case DRMOps::PLANE_SET_POST_PROC: {
++    case DRMOps::PLANE_SET_POST_PROC:
++    case DRMOps::PLANE_SET_CUSTOM: {
+       drm_mgr_->GetPlaneMgr()->Perform(opcode, obj_id, drm_atomic_req_, args);
+     } break;
+     case DRMOps::CRTC_SET_POST_PROC:
+diff --git a/sde-drm/drm_plane.cpp b/sde-drm/drm_plane.cpp
+index 7ffec3cd..42a4624c 100644
+--- a/sde-drm/drm_plane.cpp
++++ b/sde-drm/drm_plane.cpp
+@@ -1021,6 +1021,15 @@ void DRMPlane::Perform(DRMOps code, drmModeAtomicReq *req, va_list args) {
+        DRM_LOGD("Plane %d: %s inverse pma", obj_id, pma ? "Setting" : "Resetting");
+      } break;
+ 
++    case DRMOps::PLANE_SET_CUSTOM: {
++      uint32_t custom = va_arg(args, uint32_t);
++      if (prop_mgr_.IsPropertyAvailable(DRMProperty::CUSTOM)) {
++        prop_id = prop_mgr_.GetPropertyId(DRMProperty::CUSTOM);
++        AddProperty(req, obj_id, prop_id, custom, true /* cache */, tmp_prop_val_map_);
++        DRM_LOGD("Plane %d: Setting custom %u", obj_id, custom);
++      }
++    } break;
++
+     case DRMOps::PLANE_SET_DGM_CSC_CONFIG: {
+       uint64_t handle = va_arg(args, uint64_t);
+       if (SetDgmCscConfig(req, handle)) {
+@@ -1126,6 +1135,9 @@ void DRMPlane::Unset(bool is_commit, drmModeAtomicReq *req) {
+   if (plane_type_info_.inverse_pma) {
+     PerformWrapper(DRMOps::PLANE_SET_INVERSE_PMA, req, 0);
+   }
++  if (prop_mgr_.IsPropertyAvailable(DRMProperty::CUSTOM)) {
++    PerformWrapper(DRMOps::PLANE_SET_CUSTOM, req, 0);
++  }
+ 
+   // Reset the sspp tonemap properties if they were set and update the in-use only if
+   // its a Commit as Unset is called in Validate as well.
+diff --git a/sde-drm/drm_property.cpp b/sde-drm/drm_property.cpp
+index 811978a2..ef4ae738 100644
+--- a/sde-drm/drm_property.cpp
++++ b/sde-drm/drm_property.cpp
+@@ -168,6 +168,7 @@ DRMProperty DRMPropertyManager::GetPropertyEnum(const std::string &name) const {
+   if (name == "dspp_caps") { return DRMProperty::DSPP_CAPABILITIES; }
+   if (name == "SDE_SPR_INIT_CFG_V1") { return DRMProperty::SPR_INIT_CFG_V1; }
+   if (name == "SDE_DSPP_RC_MASK_V1") { return DRMProperty::DSPP_RC_MASK_V1; }
++  if (name == "PLANE_CUST") { return DRMProperty::CUSTOM; }
+ 
+   return DRMProperty::INVALID;
+ }
+diff --git a/sde-drm/drm_property.h b/sde-drm/drm_property.h
+index f748a5fe..25070004 100644
+--- a/sde-drm/drm_property.h
++++ b/sde-drm/drm_property.h
+@@ -173,6 +173,7 @@ enum struct DRMProperty {
+   DSPP_CAPABILITIES,
+   SPR_INIT_CFG_V1,
+   DSPP_RC_MASK_V1,
++  CUSTOM,
+ 
+   // Insert above
+   MAX
+diff --git a/sdm/libs/core/drm/hw_device_drm.cpp b/sdm/libs/core/drm/hw_device_drm.cpp
+index abb12c56..97ced999 100644
+--- a/sdm/libs/core/drm/hw_device_drm.cpp
++++ b/sdm/libs/core/drm/hw_device_drm.cpp
+@@ -1306,11 +1306,17 @@ void HWDeviceDRM::SetupAtomic(Fence::ScopedRef &scoped_ref, HWLayers *hw_layers,
+           drm_atomic_intf_->Perform(DRMOps::PLANE_SET_ALPHA, pipe_id, layer.plane_alpha);
+ 
+ #ifdef UDFPS_ZPOS
++#ifdef FOD_PRESSED_LAYER_ZORDER
+           uint32_t z_order = pipe_info->z_order;
+           if (layer.flags.fod_pressed) {
+             z_order |= FOD_PRESSED_LAYER_ZORDER;
+           }
+           drm_atomic_intf_->Perform(DRMOps::PLANE_SET_ZORDER, pipe_id, z_order);
++#else
++          drm_atomic_intf_->Perform(DRMOps::PLANE_SET_ZORDER, pipe_id, pipe_info->z_order);
++          drm_atomic_intf_->Perform(DRMOps::PLANE_SET_CUSTOM, pipe_id,
++                                    layer.flags.fod_pressed ? 2u : 0u);
++#endif
+ #else
+           drm_atomic_intf_->Perform(DRMOps::PLANE_SET_ZORDER, pipe_id, pipe_info->z_order);
+ #endif

@@ -1,0 +1,364 @@
+diff --git a/composer/QtiComposerClient.cpp b/composer/QtiComposerClient.cpp
+index a3b116bf..ce6c8e31 100644
+--- a/composer/QtiComposerClient.cpp
++++ b/composer/QtiComposerClient.cpp
+@@ -1941,7 +1941,7 @@ bool QtiComposerClient::CommandReader::parseSetLayerPerFrameMetadataBlobs(uint16
+   for (const auto& m : metadata) {
+     keys.push_back(static_cast<int32_t>(m.key));
+     sizes_of_metablob_.push_back(m.blob.size());
+-    for (uint8_t i = 0; i < m.blob.size(); i++) {
++    for (size_t i = 0; i < m.blob.size(); i++) {
+       blob_of_data_.push_back(m.blob[i]);
+     }
+   }
+diff --git a/composer/hwc_display.cpp b/composer/hwc_display.cpp
+index 2f13c501..1fae6382 100644
+--- a/composer/hwc_display.cpp
++++ b/composer/hwc_display.cpp
+@@ -1491,6 +1491,11 @@ HWC2::Error HWCDisplay::AcceptDisplayChanges() {
+       DLOGW("Invalid layer: %" PRIu64, change.first);
+     }
+   }
++
++  // Clear layer changes, so that they don't get applied in next commit ie;
++  // cases where Prepare doesn't go through.
++  layer_changes_.clear();
++
+   return HWC2::Error::None;
+ }
+ 
+diff --git a/composer/hwc_display_builtin.cpp b/composer/hwc_display_builtin.cpp
+index 348d710c..7264c065 100644
+--- a/composer/hwc_display_builtin.cpp
++++ b/composer/hwc_display_builtin.cpp
+@@ -1085,7 +1085,6 @@ void HWCDisplayBuiltIn::SetIdleTimeoutMs(uint32_t timeout_ms, uint32_t inactive_
+ void HWCDisplayBuiltIn::HandleFrameOutput() {
+   if (readback_buffer_queued_) {
+     DLOGV_IF(kTagQDCM, "No pending readback buffer found on the queue.");
+-    validated_ = false;
+   }
+ 
+   if (frame_capture_buffer_queued_) {
+diff --git a/composer/vendor.qti.hardware.display.composer-service.rc b/composer/vendor.qti.hardware.display.composer-service.rc
+index 55b01126..9bd6badf 100644
+--- a/composer/vendor.qti.hardware.display.composer-service.rc
++++ b/composer/vendor.qti.hardware.display.composer-service.rc
+@@ -5,4 +5,4 @@ service vendor.qti.hardware.display.composer /vendor/bin/hw/vendor.qti.hardware.
+     capabilities SYS_NICE
+     onrestart restart surfaceflinger
+     socket pps stream 0660 system system
+-    task_profiles ServiceCapacityLow
++    task_profiles ProcessCapacityHigh HighPerformance
+diff --git a/init/init.qti.display_boot.sh b/init/init.qti.display_boot.sh
+index 664cb38c..03115064 100644
+--- a/init/init.qti.display_boot.sh
++++ b/init/init.qti.display_boot.sh
+@@ -85,7 +85,7 @@ case "$target" in
+         # Set property for lahaina
+         setprop vendor.display.target.version 1
+         setprop vendor.display.enable_posted_start_dyn 2
+-        setprop vendor.display.enable_perf_hint_large_comp_cycle 1
++        setprop vendor.display.enable_perf_hint_large_comp_cycle 0
+         setprop vendor.display.enable_allow_idle_fallback 1
+         # Set property for HHG
+ 		case "$subtype_id" in
+@@ -97,7 +97,7 @@ case "$target" in
+         450)
+         # Set property for shima
+         setprop vendor.display.target.version 2
+-        setprop vendor.display.enable_perf_hint_large_comp_cycle 1
++        setprop vendor.display.enable_perf_hint_large_comp_cycle 0
+         setprop vendor.display.enable_posted_start_dyn 1
+         setprop vendor.display.enable_qsync_idle 1
+         setprop vendor.display.enable_allow_idle_fallback 1
+@@ -108,7 +108,7 @@ case "$target" in
+         # Set property for Yupik
+         setprop vendor.display.target.version 2
+         setprop vendor.display.enable_posted_start_dyn 2
+-        setprop vendor.display.enable_perf_hint_large_comp_cycle 1
++        setprop vendor.display.enable_perf_hint_large_comp_cycle 0
+         setprop vendor.display.enable_qsync_idle 1
+         setprop vendor.display.enable_allow_idle_fallback 1
+         setprop vendor.display.enable_rounded_corner 1
+@@ -139,7 +139,7 @@ case "$target" in
+         setprop vendor.display.target.version 3
+         setprop vendor.display.disable_offline_rotator 0
+         setprop vendor.display.disable_rotator_ubwc 1
+-        setprop vendor.display.enable_perf_hint_large_comp_cycle 1
++        setprop vendor.display.enable_perf_hint_large_comp_cycle 0
+         setprop vendor.display.enable_posted_start_dyn 1
+         setprop vendor.display.enable_allow_idle_fallback 1
+         setprop vendor.display.enable_rc_support 1
+diff --git a/sdm/libs/core/display_base.cpp b/sdm/libs/core/display_base.cpp
+index ab78fc67..32b91837 100644
+--- a/sdm/libs/core/display_base.cpp
++++ b/sdm/libs/core/display_base.cpp
+@@ -317,6 +317,7 @@ DisplayError DisplayBase::BuildLayerStackStats(LayerStack *layer_stack) {
+   hw_layers_info.app_layer_count = 0;
+ 
+   hw_layers_info.stack = layer_stack;
++  hw_layers_info.wide_color_primaries.clear();
+ 
+   for (auto &layer : layers) {
+     if (layer->buffer_map == nullptr) {
+@@ -481,6 +482,7 @@ DisplayError DisplayBase::Prepare(LayerStack *layer_stack) {
+ 
+   comp_manager_->PostPrepare(display_comp_ctx_, &hw_layers_);
+ 
++  pending_commit_ = true;
+   DLOGI_IF(kTagDisplay, "Exiting Prepare for display type : %d error: %d", display_type_, error);
+   return error;
+ }
+@@ -578,30 +580,45 @@ DisplayError DisplayBase::Commit(LayerStack *layer_stack) {
+      DLOGW("Failed to set the data on driver for display: %d-%d, Error: %d, status: %d",
+            display_id_, display_type_, ret, (*mask_status).rc_mask_state);
+       if ((*mask_status).rc_mask_state == kStatusRcMaskStackHandled) {
+-        needs_validate_ = true;
+-        DLOGW("Need to call Corresponding prepare to handle the mask layers %d %d.",
+-              display_id_, display_type_);
+-        for (auto &layer : layer_stack->layers) {
+-          if (layer->input_buffer.flags.mask_layer) {
+-            layer->request.flags.rc = false;
++        if (!pending_commit_) {
++          needs_validate_ = true;
++          DLOGW("Need to call Corresponding prepare to handle the mask layers %d %d.",
++                display_id_, display_type_);
++          for (auto &layer : layer_stack->layers) {
++            if (layer->input_buffer.flags.mask_layer) {
++              layer->request.flags.rc = false;
++            }
+           }
++          return kErrorNotValidated;
++        } else {
++          needs_refresh_ = true;
++          DLOGI_IF(kTagDisplay, "Triggering refresh to handle RC state machine");
+         }
+-        return kErrorNotValidated;
+       }
+     } else {
+       DLOGI_IF(kTagDisplay, "Status of RC mask data: %d., pu_rc_status_: 0x%" PRIx64,
+                (*mask_status).rc_mask_state, rc_pu_flag_status_);
+       if ((*mask_status).rc_pu_full_roi) {
+         if (rc_pu_flag_status_ && rc_pu_flag_status_ != SDE_HW_PU_USECASE) {
+-          needs_validate_ = true;
+-          return kErrorNotValidated;
++          if (!pending_commit_) {
++            needs_validate_ = true;
++            return kErrorNotValidated;
++          } else {
++            needs_refresh_ = true;
++            DLOGI_IF(kTagDisplay, "Triggering refresh to handle RC state machine");
++          }
+         }
+       }
+       if ((*mask_status).rc_mask_state == kStatusRcMaskStackDirty) {
+-        needs_validate_ = true;
+-        DLOGI_IF(kTagDisplay, "Mask is ready for display %d-%d, call Corresponding Prepare()",
+-                 display_id_, display_type_);
+-        return kErrorNotValidated;
++        if (!pending_commit_) {
++          needs_validate_ = true;
++          DLOGI_IF(kTagDisplay, "Mask is ready for display %d-%d, call Corresponding Prepare()",
++                   display_id_, display_type_);
++          return kErrorNotValidated;
++        } else {
++          needs_refresh_ = true;
++          DLOGI_IF(kTagDisplay, "Triggering refresh to handle RC state machine");
++        }
+       }
+     }
+   }
+@@ -682,6 +699,11 @@ DisplayError DisplayBase::Commit(LayerStack *layer_stack) {
+ 
+   comp_manager_->SetSafeMode(false);
+ 
++  if (needs_refresh_) {
++    event_handler_->Refresh();
++    needs_refresh_ = false;
++  }
++  pending_commit_ = false;
+   DLOGI_IF(kTagDisplay, "Exiting commit for display: %d-%d", display_id_, display_type_);
+ 
+   return error;
+@@ -806,7 +828,10 @@ DisplayError DisplayBase::SetDisplayState(DisplayState state, bool teardown,
+   DLOGI("Set state = %d, display %d-%d, teardown = %d", state, display_id_,
+         display_type_, teardown);
+ 
+-  if (state == state_ && (pending_power_state_ == kPowerStateNone)) {
++  if (state == state_) {
++    if (pending_power_state_ != kPowerStateNone) {
++      hw_intf_->CancelDeferredPowerMode();
++    }
+     DLOGI("Same state transition is requested.");
+     return kErrorNone;
+   }
+diff --git a/sdm/libs/core/display_base.h b/sdm/libs/core/display_base.h
+index a3955b2d..30b8774e 100644
+--- a/sdm/libs/core/display_base.h
++++ b/sdm/libs/core/display_base.h
+@@ -22,6 +22,42 @@
+ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+ 
++/*
++* Changes from Qualcomm Innovation Center are provided under the following license:
++*
++* Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
++*
++* Redistribution and use in source and binary forms, with or without
++* modification, are permitted (subject to the limitations in the
++* disclaimer below) provided that the following conditions are met:
++*
++*    * Redistributions of source code must retain the above copyright
++*      notice, this list of conditions and the following disclaimer.
++*
++*    * Redistributions in binary form must reproduce the above
++*      copyright notice, this list of conditions and the following
++*      disclaimer in the documentation and/or other materials provided
++*      with the distribution.
++*
++*    * Neither the name of Qualcomm Innovation Center, Inc. nor the names of its
++*      contributors may be used to endorse or promote products derived
++*      from this software without specific prior written permission.
++*
++* NO EXPRESS OR IMPLIED LICENSES TO ANY PARTY'S PATENT RIGHTS ARE
++* GRANTED BY THIS LICENSE. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT
++* HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED
++* WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
++* MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
++* IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR
++* ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++* DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
++* GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++* INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER
++* IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
++* OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN
++* IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++*/
++
+ #ifndef __DISPLAY_BASE_H__
+ #define __DISPLAY_BASE_H__
+ 
+@@ -294,6 +330,8 @@ class DisplayBase : public DisplayInterface {
+   std::unique_ptr<RCIntf> rc_core_ = nullptr;
+   uint64_t rc_pu_flag_status_ = 0;
+   CwbConfig *cwb_config_ = NULL;
++  bool needs_refresh_ = false;
++  bool pending_commit_ = false;
+ };
+ 
+ }  // namespace sdm
+diff --git a/sdm/libs/core/display_builtin.cpp b/sdm/libs/core/display_builtin.cpp
+index e813e85d..a2d31fdd 100644
+--- a/sdm/libs/core/display_builtin.cpp
++++ b/sdm/libs/core/display_builtin.cpp
+@@ -1641,7 +1641,8 @@ DisplayError DisplayBuiltIn::ReconfigureDisplay() {
+   const bool display_unchanged = (display_attributes == display_attributes_);
+   const bool mixer_unchanged = (mixer_attributes == mixer_attributes_);
+   const bool panel_unchanged = (hw_panel_info == hw_panel_info_);
+-  if (!dirty && display_unchanged && mixer_unchanged && panel_unchanged) {
++  const bool fps_switch = display_unchanged && (display_attributes.fps != current_refresh_rate_);
++  if (!dirty && display_unchanged && mixer_unchanged && panel_unchanged && !fps_switch) {
+     return kErrorNone;
+   }
+ 
+@@ -1653,6 +1654,16 @@ DisplayError DisplayBuiltIn::ReconfigureDisplay() {
+     GetFpsConfig(&display_attributes, &hw_panel_info);
+   }
+ 
++  if (fps_switch) {
++    uint32_t config;
++    error = hw_intf_->GetConfigIndexForFps(current_refresh_rate_, &config);
++    if (error == kErrorNone) {
++      hw_intf_->GetDisplayAttributes(config, &display_attributes);
++    }
++  } else {
++    current_refresh_rate_ = display_attributes.fps;
++  }
++
+   error = comp_manager_->ReconfigureDisplay(display_comp_ctx_, display_attributes, hw_panel_info,
+                                             mixer_attributes, fb_config_,
+                                             &cached_qos_data_);
+diff --git a/sdm/libs/core/drm/hw_device_drm.h b/sdm/libs/core/drm/hw_device_drm.h
+index 7e069698..074c34f2 100644
+--- a/sdm/libs/core/drm/hw_device_drm.h
++++ b/sdm/libs/core/drm/hw_device_drm.h
+@@ -100,6 +100,7 @@ class HWDeviceDRM : public HWInterface {
+   virtual void SetIdleTimeoutMs(uint32_t timeout_ms);
+   virtual DisplayError SetDisplayMode(const HWDisplayMode hw_display_mode);
+   virtual DisplayError SetRefreshRate(uint32_t refresh_rate);
++  virtual DisplayError GetConfigIndexForFps(uint32_t refresh_rate, uint32_t *config);
+   virtual DisplayError SetPanelBrightness(int level) { return kErrorNotSupported; }
+   virtual DisplayError GetHWScanInfo(HWScanInfo *scan_info);
+   virtual DisplayError GetVideoFormat(uint32_t config_index, uint32_t *video_format);
+@@ -150,6 +151,8 @@ class HWDeviceDRM : public HWInterface {
+   virtual DisplayError GetFeatureSupportStatus(const HWFeature feature, uint32_t *status) {
+     return kErrorNotSupported;
+   }
++  virtual DisplayError CancelDeferredPowerMode();
++
+   enum {
+     kHWEventVSync,
+     kHWEventBlank,
+diff --git a/sdm/libs/core/hw_interface.h b/sdm/libs/core/hw_interface.h
+index 0a0e85e5..0c278bcb 100644
+--- a/sdm/libs/core/hw_interface.h
++++ b/sdm/libs/core/hw_interface.h
+@@ -87,6 +87,7 @@ class HWInterface {
+   virtual DisplayError Deinit() = 0;
+   virtual DisplayError GetDisplayId(int32_t *display_id) = 0;
+   virtual DisplayError GetActiveConfig(uint32_t *active_config) = 0;
++  virtual DisplayError GetConfigIndexForFps(uint32_t refresh_rate, uint32_t *config) = 0;
+   virtual DisplayError GetDefaultConfig(uint32_t *default_config) = 0;
+   virtual DisplayError GetNumDisplayAttributes(uint32_t *count) = 0;
+   virtual DisplayError GetDisplayAttributes(uint32_t index,
+@@ -140,6 +141,7 @@ class HWInterface {
+   virtual PanelFeaturePropertyIntf *GetPanelFeaturePropertyIntf() = 0;
+   virtual DisplayError GetFeatureSupportStatus(const HWFeature feature, uint32_t *status) = 0;
+   virtual DisplayError TeardownConcurrentWriteback(void) = 0;
++  virtual DisplayError CancelDeferredPowerMode() = 0;
+ 
+  protected:
+   virtual ~HWInterface() { }
+diff --git a/sdm/libs/core/drm/hw_device_drm.cpp b/sdm/libs/core/drm/hw_device_drm.cpp
+index abb12c56..317753a6 100644
+--- a/sdm/libs/core/drm/hw_device_drm.cpp
++++ b/sdm/libs/core/drm/hw_device_drm.cpp
+@@ -1993,7 +1999,23 @@ DisplayError HWDeviceDRM::SetRefreshRate(uint32_t refresh_rate) {
+   return kErrorNotSupported;
+ }
+ 
+-
++DisplayError HWDeviceDRM::GetConfigIndexForFps(uint32_t refresh_rate, uint32_t *config) {
++  // Check if requested refresh rate is valid
++  drmModeModeInfo current_mode = connector_info_.modes[current_mode_index_].mode;
++  uint64_t current_bit_clk = connector_info_.modes[current_mode_index_].bit_clk_rate;
++  for (uint32_t mode_index = 0; mode_index < connector_info_.modes.size(); mode_index++) {
++    if ((current_mode.vdisplay == connector_info_.modes[mode_index].mode.vdisplay) &&
++        (current_mode.hdisplay == connector_info_.modes[mode_index].mode.hdisplay) &&
++        (current_bit_clk == connector_info_.modes[mode_index].bit_clk_rate) &&
++        (current_mode.flags == connector_info_.modes[mode_index].mode.flags) &&
++        (refresh_rate == connector_info_.modes[mode_index].mode.vrefresh)) {
++      *config = mode_index;
++      DLOGV_IF(kTagDriverConfig, "Config index for fps %d is %d", refresh_rate, *config);
++      return kErrorNone;
++    }
++  }
++  return kErrorNotSupported;
++}
+ 
+ DisplayError HWDeviceDRM::GetHWScanInfo(HWScanInfo *scan_info) {
+   return kErrorNotSupported;
+@@ -2657,4 +2679,12 @@ void HWDeviceDRM::GetTopologySplit(HWTopology hw_topology, uint32_t *split_numbe
+       *split_number = 1;
+   }
+ }
++
++DisplayError HWDeviceDRM::CancelDeferredPowerMode() {
++  DLOGI("Pending state reset %d on CRTC: %u", pending_power_state_, token_.crtc_id);
++  pending_power_state_ = kPowerStateNone;
++
++  return kErrorNone;
++}
++
+ }  // namespace sdm

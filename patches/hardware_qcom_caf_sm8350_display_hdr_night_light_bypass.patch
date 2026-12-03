@@ -1,0 +1,94 @@
+diff --git a/composer/hwc_color_mode_stc.cpp b/composer/hwc_color_mode_stc.cpp
+index f04ea747..85da60d4 100644
+--- a/composer/hwc_color_mode_stc.cpp
++++ b/composer/hwc_color_mode_stc.cpp
+@@ -160,6 +160,32 @@ int32_t HWCColorModeStc::GetStcColorModeFromMap(const ColorMode &mode, const Ren
+   }
+ 
+   if (dynamic_range == kHdrType) {
++    // Panels whose QDCM calibration defines HDR entries only under DISPLAY_P3 still have
++    // valid HDR tone mapping and gamut; prefer DISPLAY_P3 HDR over an SDR fallback when active
++    // SDR mode (e.g. SRGB/NATIVE) lacks its own HDR table.
++    if (mode != ColorMode::DISPLAY_P3 &&
++        color_mode_map_.find(ColorMode::DISPLAY_P3) != color_mode_map_.end()) {
++      auto &p3_intents = color_mode_map_[ColorMode::DISPLAY_P3];
++      auto p3_intent_it = p3_intents.find(intent);
++      if (p3_intent_it != p3_intents.end()) {
++        auto p3_hdr = p3_intent_it->second.find(kHdrType);
++        if (p3_hdr != p3_intent_it->second.end()) {
++          *out_mode = p3_hdr->second;
++          DLOGW("Fall back to DISPLAY_P3 HDR mode for mode %d intent %d", mode, intent);
++          return 0;
++        }
++      }
++      auto p3_col_it = p3_intents.find(RenderIntent::COLORIMETRIC);
++      if (p3_col_it != p3_intents.end()) {
++        auto p3_hdr = p3_col_it->second.find(kHdrType);
++        if (p3_hdr != p3_col_it->second.end()) {
++          *out_mode = p3_hdr->second;
++          DLOGW("Fall back to DISPLAY_P3 colormetric HDR mode for mode %d", mode);
++          return 0;
++        }
++      }
++    }
++
+     // Fall back to SDR mode if current render intent is not support in hdr modes.
+     iter = color_mode_map_[mode][intent].find(kSdrType);
+     if (iter != color_mode_map_[mode][intent].end()) {
+@@ -232,6 +258,12 @@ HWC2::Error HWCColorModeStc::SetColorTransform(const float *matrix,
+     DLOGE("Invalid parameters : matrix %pK", matrix);
+     return HWC2::Error::BadParameter;
+   }
++  CopyColorTransformMatrix(matrix, color_matrix_);
++  if (curr_dynamic_range_ == kHdrType) {
++    // Hardware Night Light / accessibility PCC matrix stays bypassed while HDR STC mode is
++    // active so HDR content preserves native white point and tone mapping.
++    return HWC2::Error::None;
++  }
+   auto status = HWC2::Error::None;
+   double color_matrix[kColorTransformMatrixCount] = {0};
+   CopyColorTransformMatrix(matrix, color_matrix);
+@@ -241,7 +273,6 @@ HWC2::Error HWCColorModeStc::SetColorTransform(const float *matrix,
+     DLOGE("Failed to set Color Transform Matrix");
+     status = HWC2::Error::Unsupported;
+   }
+-  CopyColorTransformMatrix(matrix, color_matrix_);
+   return status;
+ }
+ 
+@@ -265,12 +296,14 @@ HWC2::Error HWCColorModeStc::ApplyCurrentColorModeWithRenderIntent(bool hdr_pres
+       return HWC2::Error::None;
+   }
+ 
++  const DynamicRangeType prev_dynamic_range = curr_dynamic_range_;
+   curr_dynamic_range_ = (hdr_present) ? kHdrType : kSdrType;
+   int32_t ret = 0;
+   snapdragoncolor::ColorMode mode;
+   ret = GetStcColorModeFromMap(current_color_mode_, current_render_intent_, curr_dynamic_range_,
+                                &mode);
+   if (ret) {
++    curr_dynamic_range_ = prev_dynamic_range;
+     DLOGW("Cannot find mode for current_color_mode_ %d, current_render_intent_ %d, hdr_present %d",
+           current_color_mode_, current_render_intent_, hdr_present);
+     return HWC2::Error::None;
+@@ -283,11 +316,20 @@ HWC2::Error HWCColorModeStc::ApplyCurrentColorModeWithRenderIntent(bool hdr_pres
+       hdr_present);
+   error = display_intf_->SetStcColorMode(mode);
+   if (error != kErrorNone) {
++    curr_dynamic_range_ = prev_dynamic_range;
+     DLOGE("Failed to apply Stc color mode: gamma %d gamut %d intent %d err %d", mode.gamma,
+           mode.gamut, mode.intent, error);
+     return HWC2::Error::Unsupported;
+   }
+ 
++  if (hdr_present && prev_dynamic_range != kHdrType) {
++    double identity_matrix[kColorTransformMatrixCount] = {0};
++    CopyColorTransformMatrix(kIdentityMatrix, identity_matrix);
++    display_intf_->SetColorTransform(kColorTransformMatrixCount, identity_matrix);
++  } else if (!hdr_present && prev_dynamic_range == kHdrType) {
++    RestoreColorTransform();
++  }
++
+   apply_mode_ = false;
+ 
+   DLOGV_IF(kTagQDCM, "Successfully applied mode = %d, intent = %d, range = %d", current_color_mode_,

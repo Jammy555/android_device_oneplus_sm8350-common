@@ -1,0 +1,34 @@
+diff --git a/gralloc/QtiMapper4.cpp b/gralloc/QtiMapper4.cpp
+index fe12dd0c..ef766b37 100644
+--- a/gralloc/QtiMapper4.cpp
++++ b/gralloc/QtiMapper4.cpp
+@@ -329,8 +329,8 @@ Return<void> QtiMapper::getFromBufferDescriptorInfo(const BufferDescriptorInfo &
+     case static_cast<int64_t>(StandardMetadataType::PIXEL_FORMAT_MODIFIER): {
+       int format =
+           gralloc::GetImplDefinedFormat(description.usage, static_cast<int>(description.format));
+-      uint32_t drm_format;
+-      uint64_t drm_format_modifier;
++      uint32_t drm_format = 0;
++      uint64_t drm_format_modifier = 0;
+       if (gralloc::IsUBwcEnabled(format, description.usage)) {
+         gralloc::GetDRMFormat(format, private_handle_t::PRIV_FLAGS_UBWC_ALIGNED, &drm_format,
+                               &drm_format_modifier);
+diff --git a/gralloc/gr_utils.cpp b/gralloc/gr_utils.cpp
+index 8a1f1b43..c566dbd9 100644
+--- a/gralloc/gr_utils.cpp
++++ b/gralloc/gr_utils.cpp
+@@ -1861,10 +1865,14 @@ void GetRGBPlaneInfo(const BufferInfo &info, int32_t format, int32_t width, int3
+ // TODO(tbalacha): tile vs ubwc -- may need to find a diff way to differentiate
+ void GetDRMFormat(uint32_t format, uint32_t flags, uint32_t *drm_format,
+                   uint64_t *drm_format_modifier) {
++  *drm_format = 0;
++  *drm_format_modifier = 0;
+   bool compressed = (flags & private_handle_t::PRIV_FLAGS_UBWC_ALIGNED) ? true : false;
+   switch (format) {
+     case HAL_PIXEL_FORMAT_RGBA_8888:
+       *drm_format = DRM_FORMAT_ABGR8888;
++      if (compressed)
++        *drm_format_modifier = DRM_FORMAT_MOD_QCOM_COMPRESSED;
+       break;
+     case HAL_PIXEL_FORMAT_RGBA_5551:
+       *drm_format = DRM_FORMAT_ABGR1555;

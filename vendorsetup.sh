@@ -83,6 +83,7 @@ apply_patch "frameworks/base" "frameworks_base_settings_gameprops_early_bind_saf
 
 # Apply patches to frameworks/native
 apply_patch "frameworks/native" "frameworks_native_ahardwarebuffer_qti_p010_venus.patch" "libnativewindow: treat QTI YCbCr_420_P010_VENUS as YUV in lockPlanes"
+apply_patch "frameworks/native" "frameworks_native_udfps_opaque_bg_composition.patch" "surfaceflinger: force background client composition beneath UDFPS touched layer even when underlying layer is opaque" || { return 1 2>/dev/null || exit 1; }
 
 # Apply patches to frameworks/av
 apply_patch "frameworks/av" "frameworks_av_apm_spatialized_reroute_same_criteria.patch" "audio policy: checkSpatializedClientsReroute() uses the same spatialization criteria as getOutputForDevices() (spatializer output open, not direct/offload, no preferred mixer), so a 5.1 track on a direct A2DP output with spatial audio off is not invalidated on every route update (AOSP 5b48de04d619)"
@@ -103,6 +104,15 @@ apply_patch "packages/modules/Bluetooth" "packages_modules_bluetooth_lhdc_v3_v5.
 # Apply Singularity Settings & Health HAL suspend audit fixes
 apply_patch "packages/apps/Singularity" "packages_apps_singularity_playintegrityfix_lifecycle_safety.patch" "PlayIntegrityFix: guard coroutines and UI updates against detached fragment lifecycle"
 apply_patch "vendor/qcom/opensource/healthd-ext" "vendor_qcom_opensource_healthd_ext_disable_periodic_chores_slow.patch" "healthd-ext: disarm periodic 10-minute timerfd alarm in suspend on battery"
+
+# Apply OSS HWC, UDFPS, Gralloc, and HDR Night Light bypass display patches
+apply_patch "hardware/qcom-caf/sm8350/display" "hardware_qcom_caf_sm8350_display_gralloc_rgba8888_ubwc_modifier.patch" "gralloc: set DRM_FORMAT_MOD_QCOM_COMPRESSED for UBWC RGBA_8888 in GetDRMFormat" || { return 1 2>/dev/null || exit 1; }
+apply_patch "hardware/qcom-caf/sm8350/display" "hardware_qcom_caf_sm8350_display_gralloc_yv12_gpu_align.patch" "gralloc: align YV12 GPU width to 2x GPU pixel alignment for Adreno Vulkan chroma pitch" || { return 1 2>/dev/null || exit 1; }
+apply_patch "hardware/qcom-caf/sm8350/display" "hardware_qcom_caf_sm8350_display_mapper_extensions_interlaced_default.patch" "gralloc: default unset interlaced metadata to false in QtiMapperExtensions and fix getMetadataBlob sizing" || { return 1 2>/dev/null || exit 1; }
+apply_patch "hardware/qcom-caf/sm8350/display" "hardware_qcom_caf_sm8350_display_oplus_udfps_plane_cust.patch" "display: wire Oplus PLANE_CUST property for UDFPS pressed layer so SDE places dimlayer below dot and emits UI_READY" || { return 1 2>/dev/null || exit 1; }
+apply_patch "hardware/qcom-caf/sm8350/display" "hardware_qcom_caf_sm8350_display_gralloc_unknown_dataspace_and_uclamp.patch" "gralloc: skip unknown dataspace metadata overwrite and run allocator on ProcessCapacityHigh HighPerformance" || { return 1 2>/dev/null || exit 1; }
+apply_patch "hardware/qcom-caf/sm8350/display" "hardware_qcom_caf_sm8350_display_qssi14_fixes_and_uclamp.patch" "display: cherry-pick QSSI14 SDM/HWC/composer stability fixes and high-perf uclamp profile" || { return 1 2>/dev/null || exit 1; }
+apply_patch "hardware/qcom-caf/sm8350/display" "hardware_qcom_caf_sm8350_display_hdr_night_light_bypass.patch" "composer: bypass Night Light PCC during HDR STC playback and fall back sRGB/Native HDR to DISPLAY_P3" || { return 1 2>/dev/null || exit 1; }
 
 
 

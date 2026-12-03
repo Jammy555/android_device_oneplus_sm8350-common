@@ -1,0 +1,33 @@
+diff --git a/services/surfaceflinger/CompositionEngine/src/Output.cpp b/services/surfaceflinger/CompositionEngine/src/Output.cpp
+index 388702c..9f6c9a9 100644
+--- a/services/surfaceflinger/CompositionEngine/src/Output.cpp
++++ b/services/surfaceflinger/CompositionEngine/src/Output.cpp
+@@ -1023,21 +1023,19 @@ compositionengine::OutputLayer* Output::findLayerRequestingBackgroundComposition
+             !getCompositionEngine().getRenderEngine().supportsProtectedContent()) {
+             return nullptr;
+         }
++        // If the next layer is the Udfps touched layer, enable client composition for this
++        // layer even if it is opaque so the Udfps touched layer gets a dedicated device plane.
++        if ((nextLayer != nullptr && layerRequestingBgComposition == nullptr) &&
++            (strstr(nextLayer->getLayerFE().getDebugName(), UDFPS_TOUCHED_LAYER_NAME) != nullptr)) {
++            layerRequestingBgComposition = layer;
++            break;
++        }
+         if (compState->isOpaque) {
+             continue;
+         }
+         if (compState->backgroundBlurRadius > 0 || compState->blurRegions.size() > 0) {
+             layerRequestingBgComposition = layer;
+         }
+-
+-        // If the next layer is the Udfps touched layer, enable client composition for it
+-        // because that somehow leads to the Udfps touched layer getting device composition
+-        // consistently.
+-        if ((nextLayer != nullptr && layerRequestingBgComposition == nullptr) &&
+-            (strstr(nextLayer->getLayerFE().getDebugName(), UDFPS_TOUCHED_LAYER_NAME) != nullptr)) {
+-            layerRequestingBgComposition = layer;
+-            break;
+-        }
+     }
+     return layerRequestingBgComposition;
+ }

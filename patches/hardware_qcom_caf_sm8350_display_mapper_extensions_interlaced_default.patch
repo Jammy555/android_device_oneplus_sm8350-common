@@ -1,0 +1,38 @@
+diff --git a/gralloc/QtiMapperExtensions.cpp b/gralloc/QtiMapperExtensions.cpp
+index 7b4960d0..cd87f427 100644
+--- a/gralloc/QtiMapperExtensions.cpp
++++ b/gralloc/QtiMapperExtensions.cpp
+@@ -70,10 +70,12 @@ Return<void> QtiMapperExtensions::getInterlacedFlag(void *buffer, getInterlacedF
+   auto hnd = static_cast<private_handle_t *>(buffer);
+   int interlaced_flag = 0;
+   if (buffer != nullptr && private_handle_t::validate(hnd) == 0) {
+-    if (getMetaData(hnd, GET_PP_PARAM_INTERLACED, &interlaced_flag) != 0) {
++    err = Error::NONE;
++    auto ret = getMetaData(hnd, GET_PP_PARAM_INTERLACED, &interlaced_flag);
++    if (ret != 0) {
+       interlaced_flag = 0;
+-    } else {
+-      err = Error::NONE;
++      ALOGD_IF(DEBUG, "%s: getMetaData returned %d, defaulting to "
++                      "interlaced_flag = %d", __FUNCTION__, ret, interlaced_flag);
+     }
+   }
+   hidl_cb(err, interlaced_flag != 0);
+@@ -470,15 +472,14 @@ Return<void> QtiMapperExtensions::getMetadataBlob(void *src, getMetadataBlob_cb
+   auto error = Error::BAD_BUFFER;
+   hidl_vec<uint8_t> out;
+   auto src_hnd = static_cast<private_handle_t *>(src);
+-  out.resize(src_hnd->size);
++  out.resize(sizeof(MetaData_t));
+   if (src != nullptr && private_handle_t::validate(src_hnd) == 0) {
+     if (static_cast<IMapperExtensions_1_0_Error>(buf_mgr_->IsBufferImported(src_hnd)) ==
+         Error::NONE) {
+       MetaData_t *src_data = reinterpret_cast<MetaData_t *>(src_hnd->base_metadata);
+       MetaData_t *dst_data = reinterpret_cast<MetaData_t *>(out.data());
+-      *dst_data = *src_data;
++      memcpy(dst_data, src_data, sizeof(MetaData_t));
+       error = Error::NONE;
+-      _hidl_cb(error, out);
+     }
+   } else {
+     ALOGE("%s: Get Failed - src buffer: %p", __FUNCTION__, src);
