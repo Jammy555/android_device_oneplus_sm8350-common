@@ -1,0 +1,154 @@
+diff --git a/media/libaudioclient/AudioSystem.cpp b/media/libaudioclient/AudioSystem.cpp
+index 13509d9..647dcb5 100644
+--- a/media/libaudioclient/AudioSystem.cpp
++++ b/media/libaudioclient/AudioSystem.cpp
+@@ -249,6 +249,18 @@ public:
+         mDisableThreadPoolStart = true;
+     }
+ 
++    static bool invalidateIfBinderDead(const sp<media::IAudioFlingerService>& service) {
++        if (!service) return false;
++        const sp<IBinder> binder = IInterface::asBinder(service);
++        if (!binder || binder->pingBinder() == OK) return false;
++        ALOGW("%s: %s binder %p is dead without death callback, invalidating",
++                __func__, getServiceName(), service.get());
++        if (!mediautils::invalidateServiceIfMatches<media::IAudioFlingerService>(service)) {
++            onServiceDied(service);
++        }
++        return true;
++    }
++
+     static bool isValid() {
+         audio_utils::unique_lock ul(mMutex);
+         if (mValid) return true;
+@@ -412,7 +424,14 @@ status_t AudioSystem::setSimulateDeviceConnections(bool enabled) {
+ status_t AudioSystem::setParameters(audio_io_handle_t ioHandle, const String8& keyValuePairs) {
+     const sp<IAudioFlinger> af = get_audio_flinger();
+     if (af == nullptr) return AudioFlingerServiceTraits::getError();
+-    return af->setParameters(ioHandle, keyValuePairs);
++    const status_t status = af->setParameters(ioHandle, keyValuePairs);
++    if (status == DEAD_OBJECT &&
++        AudioFlingerServiceTraits::invalidateIfBinderDead(af->getDelegate())) {
++        const sp<IAudioFlinger> retryAf = get_audio_flinger();
++        if (retryAf == nullptr) return AudioFlingerServiceTraits::getError();
++        return retryAf->setParameters(ioHandle, keyValuePairs);
++    }
++    return status;
+ }
+ 
+ String8 AudioSystem::getParameters(audio_io_handle_t ioHandle, const String8& keys) {
+diff --git a/media/utils/include/mediautils/ServiceSingleton.h b/media/utils/include/mediautils/ServiceSingleton.h
+index 6996a03..9ba404a 100644
+--- a/media/utils/include/mediautils/ServiceSingleton.h
++++ b/media/utils/include/mediautils/ServiceSingleton.h
+@@ -210,15 +210,23 @@ public:
+                         traits->onNewService(interfaceFromBase<Service>(service_fixed));
+                         ul.lock();
+                         if (mState == State::kValid) {
+-                            mState = State::kNotified;  // ok to expose.
++                            if (setDeathNotifier_l<Service>(service_fixed)) {
++                                mState = State::kNotified;  // ok to expose.
++                                ul.unlock();
++                                mCv.notify_all();
++                                return service_fixed;
++                            }
++                            invalidateService_l<Service>();
++                            ul.unlock();
++                            traits->onServiceDied(interfaceFromBase<Service>(service_fixed));
++                            ul.lock();
+                         } else {
+                             ALOGW("%s: state expected to be State::kValid but was %s",
+                                     __func__, stateToString(mState));
+                         }
+-                        setDeathNotifier_l<Service>(service_fixed);
+                         ul.unlock();
+                         mCv.notify_all();
+-                        return service_fixed;
++                        ul.lock();
+                     }
+                 }
+                 // install service callback only if flag set and we need it.
+@@ -286,6 +294,24 @@ public:
+         mCv.notify_all();
+     }
+ 
++    template<typename Service>
++    bool invalidateIfMatches(const InterfaceType<Service>& expected) {
++        audio_utils::unique_lock ul(mMutex);
++        auto& service = std::get<BaseInterfaceType<Service>>(mService);
++        const auto traits = getTraits_l<Service>();
++        if (!mediautils::isSameInterface(interfaceFromBase<Service>(service), expected)) {
++            return false;
++        }
++        auto orig_service = service;
++        invalidateService_l<Service>();
++        ul.unlock();
++        if (orig_service) {
++            traits->onServiceDied(interfaceFromBase<Service>(orig_service));
++        }
++        mCv.notify_all();
++        return true;
++    }
++
+     /**
+      * Disables cache management in the ServiceHandler.  init() needs to be
+      * called to restart.
+@@ -377,8 +403,15 @@ private:
+                                     __func__, stateToString(mState));
+                             return;
+                         }
+-                        setDeathNotifier_l<Service>(service);
+-                        mState = State::kNotified;  // ok for other clients to use.
++                        if (setDeathNotifier_l<Service>(service)) {
++                            mState = State::kNotified;  // ok for other clients to use.
++                        } else {
++                            invalidateService_l<Service>();
++                            ul.unlock();
++                            traits->onServiceDied(service);
++                            mCv.notify_all();
++                            return;
++                        }
+                     } else {
+                         ALOGW("%s: ignoring duplicated service: %p",
+                                 __func__, originalService.get());
+@@ -392,14 +425,15 @@ private:
+     }
+ 
+     // sets the death notifier for mService (mService must be non-null).
++    // Returns false if linkToDeath fails (binder already dead).
+     template <typename Service>
+-    void setDeathNotifier_l(const BaseInterfaceType<Service>& base) REQUIRES(mMutex) {
++    bool setDeathNotifier_l(const BaseInterfaceType<Service>& base) REQUIRES(mMutex) {
+         // here the pointer match should be identical to binder object match
+         // since we use a cached service.
+         if (base != std::get<BaseInterfaceType<Service>>(mService)) {
+             ALOGW("%s: service has changed for %s, skipping death notification registration",
+                     __func__, toString(Service::descriptor).c_str());
+-            return;
++            return false;
+         }
+         auto service = interfaceFromBase<Service>(base);
+         const auto binder = binderFromInterface(service);
+@@ -428,7 +462,9 @@ private:
+             ALOGW_IF(!mDeathNotificationHandle, "%s: cannot register death notification %s"
+                                                 " (already died?)",
+                     __func__, toString(Service::descriptor).c_str());
++            return mDeathNotificationHandle != nullptr;
+         }
++        return true;
+     }
+ 
+     // initializes the variant for NDK use (called on first creation in the cache map).
+@@ -571,6 +607,12 @@ void skipService(SkipMode skipMode = SkipMode::kImmediate) {
+     serviceHandler->template skip<Service>(skipMode);
+ }
+ 
++template<typename Service>
++bool invalidateServiceIfMatches(const InterfaceType<Service>& service) {
++    const auto serviceHandler = details::ServiceHandler::getInstance(Service::descriptor);
++    return serviceHandler->template invalidateIfMatches<Service>(service);
++}
++
+ } // namespace android::mediautils
+ 
+ #pragma pop_macro("LOG_TAG")

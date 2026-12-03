@@ -1,0 +1,34 @@
+diff --git a/media/libaudiofoundation/DeviceDescriptorBase.cpp b/media/libaudiofoundation/DeviceDescriptorBase.cpp
+index af70c39..522c57b 100644
+--- a/media/libaudiofoundation/DeviceDescriptorBase.cpp
++++ b/media/libaudiofoundation/DeviceDescriptorBase.cpp
+@@ -78,6 +78,7 @@ void DeviceDescriptorBase::toAudioPortConfig(struct audio_port_config *dstConfig
+                         AUDIO_PORT_ROLE_SINK : AUDIO_PORT_ROLE_SOURCE;
+     dstConfig->type = AUDIO_PORT_TYPE_DEVICE;
+     dstConfig->ext.device.type = mDeviceTypeAddr.mType;
++    dstConfig->ext.device.speaker_layout_channel_mask = AUDIO_CHANNEL_NONE;
+ 
+     (void)audio_utils_strlcpy_zerofill(dstConfig->ext.device.address, mDeviceTypeAddr.getAddress());
+ }
+diff --git a/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp b/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
+index 821a8a5..bfdfc48 100644
+--- a/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
++++ b/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
+@@ -1866,7 +1866,7 @@ Status AudioPolicyService::listAudioPorts(media::AudioPortRole roleAidl,
+         num_ports = MAX_ITEMS_PER_LIST;
+     }
+     unsigned int numPortsReq = num_ports;
+-    std::unique_ptr<audio_port_v7[]> ports(new audio_port_v7[num_ports]);
++    std::unique_ptr<audio_port_v7[]> ports(new audio_port_v7[num_ports]{});
+     unsigned int generation;
+ 
+     const AttributionSourceState attributionSource = getCallingAttributionSource();
+@@ -1984,7 +1984,7 @@ Status AudioPolicyService::listAudioPatches(Int* count,
+         num_patches = MAX_ITEMS_PER_LIST;
+     }
+     unsigned int numPatchesReq = num_patches;
+-    std::unique_ptr<audio_patch[]> patches(new audio_patch[num_patches]);
++    std::unique_ptr<audio_patch[]> patches(new audio_patch[num_patches]{});
+     unsigned int generation;
+ 
+     const AttributionSourceState attributionSource = getCallingAttributionSource();

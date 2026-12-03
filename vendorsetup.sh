@@ -81,6 +81,8 @@ apply_patch "frameworks/native" "frameworks_native_ahardwarebuffer_qti_p010_venu
 
 # Apply patches to frameworks/av
 apply_patch "frameworks/av" "frameworks_av_apm_spatialized_reroute_same_criteria.patch" "audio policy: checkSpatializedClientsReroute() uses the same spatialization criteria as getOutputForDevices() (spatializer output open, not direct/offload, no preferred mixer), so a 5.1 track on a direct A2DP output with spatial audio off is not invalidated on every route update (AOSP 5b48de04d619)"
+apply_patch "frameworks/av" "frameworks_av_zero_init_audio_ports_patches.patch" "audiopolicy: zero-initialize audio_port_v7/audio_patch buffers and speaker_layout_channel_mask (CWE-908)" || { return 1 2>/dev/null || exit 1; }
+apply_patch "frameworks/av" "frameworks_av_service_singleton_dead_binder_recovery.patch" "audioclient: invalidate dead ServiceSingleton binders when linkToDeath fails or pingBinder fails on DEAD_OBJECT" || { return 1 2>/dev/null || exit 1; }
 
 apply_patch "hardware/qcom-caf/sm8350/audio" "hardware_qcom_caf_sm8350_audio_spkr_prot_thermalclient_soname.patch" "audio HAL spkr_prot_init(): dlopen libthermalclient.so by soname instead of the fixed /vendor/lib path, so a 64-bit libspkrprot finds the lib64 copy"
 apply_patch "hardware/qcom-caf/sm8350/audio" "hardware_qcom_caf_sm8350_audio_close_pcm_on_failed_start.patch" "audio HAL start_output_stream(): close out->pcm when the start fails after the PCM was opened, so the next start does not find the device busy"
