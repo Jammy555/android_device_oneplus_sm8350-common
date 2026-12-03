@@ -9,14 +9,3 @@ $(call inherit-product-if-exists, vendor/oplus/camera/opluscamera.mk)
 
 # Dolby
 $(call inherit-product, vendor/sony/dolby/sonydolby.mk)
-
-# powerhal properties
-PRODUCT_SYSTEM_PROPERTIES += \
-    pm.sleep_mode=1 \
-    ro.iorapd.enable=false \
-    iorapd.perfetto.enable=false \
-    persist.sys.perf.scroll_opt=true \
-    persist.sys.perf.scroll_opt.heavy_app=1
-
-PRODUCT_VENDOR_PROPERTIES += \
-    vendor.post_boot.parsed=1
