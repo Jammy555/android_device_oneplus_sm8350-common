@@ -166,6 +166,19 @@ on property:sys.perf_mode_active=2
 
 on property:persist.sys.parts.storage.scheduler=*
     write /sys/block/sda/queue/scheduler ${persist.sys.parts.storage.scheduler}
+    write /sys/block/sdb/queue/scheduler ${persist.sys.parts.storage.scheduler}
+    write /sys/block/sdc/queue/scheduler ${persist.sys.parts.storage.scheduler}
+    write /sys/block/sdd/queue/scheduler ${persist.sys.parts.storage.scheduler}
+    write /sys/block/sde/queue/scheduler ${persist.sys.parts.storage.scheduler}
+    write /sys/block/sdf/queue/scheduler ${persist.sys.parts.storage.scheduler}
+
+on property:persist.sys.parts.storage.scheduler=bfq
+    write /sys/block/sda/queue/iosched/slice_idle 0
+    write /sys/block/sdb/queue/iosched/slice_idle 0
+    write /sys/block/sdc/queue/iosched/slice_idle 0
+    write /sys/block/sdd/queue/iosched/slice_idle 0
+    write /sys/block/sde/queue/iosched/slice_idle 0
+    write /sys/block/sdf/queue/iosched/slice_idle 0
 
 on property:persist.sys.parts.gpu.min_frequency=*
     write /sys/class/kgsl/kgsl-3d0/devfreq/profile_min_freq ${persist.sys.parts.gpu.min_frequency}
