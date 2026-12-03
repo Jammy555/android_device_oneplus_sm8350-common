@@ -51,7 +51,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.lineageos.device.DeviceSettings.DeviceKeys
 import org.lineageos.device.DeviceSettings.R
+import org.lineageos.device.DeviceSettings.bluetooth.CodecLockService
 import org.lineageos.device.DeviceSettings.defaultPrefs
+
+const val CHANNEL_MODE_STEREO = 0
+const val CHANNEL_MODE_LEFT_ONLY = 1
+const val CHANNEL_MODE_RIGHT_ONLY = 2
 
 data class CodecInfo(val name: String, val detail: String)
 
@@ -60,6 +65,13 @@ data class HeadsetUi(
     val name: String,
     val battery: Int?,
     val codec: CodecInfo?,
+    val leftBattery: Int? = null,
+    val rightBattery: Int? = null,
+    val caseBattery: Int? = null,
+    val leftCharging: Boolean = false,
+    val rightCharging: Boolean = false,
+    val caseCharging: Boolean = false,
+    val channelMode: Int = CHANNEL_MODE_STEREO,
 )
 
 data class EngineInfo(
@@ -69,6 +81,7 @@ data class EngineInfo(
     val sharingActive: Boolean,
     val primaryCodec: String?,
     val secondaryCodec: String?,
+    val lhdcSoftwareActive: Boolean = false,
 )
 
 data class AudioShareUiState(
@@ -99,6 +112,8 @@ data class AudioShareUiState(
     val offloadSwitching: Boolean = false,
     val aptxLowLatency: Boolean = false,
     val aptxAvailable: Boolean = false,
+    val btCodecLockEnabled: Boolean = false,
+    val lhdcSoftwareActive: Boolean = false,
     val engine: EngineInfo = EngineInfo(false, false, "auto", false, null, null),
     /** Bumped when a requested volume was refused, so sliders snap back. */
     val resetTick: Int = 0,
@@ -140,9 +155,14 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
     private var aptxAvailable = false
     private var primaryCodec: CodecInfo? = null
     private var secondaryCodec: CodecInfo? = null
+    private var lhdcSoftwareActive = false
+    private var lastToastedLhdcType = -1
     private var candidates: List<BluetoothDevice> = emptyList()
     private var connectedList: List<BluetoothDevice> = emptyList()
+    private val metadataDevices = LinkedHashMap<String, BluetoothDevice>()
     private var resetTick = 0
+    @Volatile
+    private var cleared = false
 
     private val _state = MutableStateFlow(AudioShareUiState())
     val state: StateFlow<AudioShareUiState> = _state.asStateFlow()
@@ -155,6 +175,10 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
     private val profileListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
             if (profile == BluetoothProfile.A2DP) {
+                if (cleared) {
+                    adapter?.closeProfileProxy(BluetoothProfile.A2DP, proxy)
+                    return
+                }
                 a2dp = proxy as? BluetoothA2dp
                 refreshDevices()
                 handler.postDelayed({ refreshCodec() }, 400)
@@ -164,6 +188,7 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
         override fun onServiceDisconnected(profile: Int) {
             if (profile == BluetoothProfile.A2DP) {
                 a2dp = null
+                if (cleared) return
                 refreshDevices()
                 handler.post { refreshCodec() }
             }
@@ -173,6 +198,7 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
     private val stateCallback = SharingStateBridge.create(object : SharingStateBridge.Listener {
         override fun onStarted(primary: BluetoothDevice?, secondary: BluetoothDevice?) {
             handler.post {
+                if (cleared) return@post
                 Log.i(TAG, "Audio sharing started callback: primary=$primary, sec=$secondary")
                 if (stopping) return@post
                 sharingActive = true
@@ -188,6 +214,7 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
 
         override fun onStopped() {
             handler.post {
+                if (cleared) return@post
                 Log.i(TAG, "Audio sharing stopped callback")
                 sharingActive = false
                 starting = false
@@ -200,7 +227,7 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
 
     private val volumeCallback = OplusA2dpSharingManager.VolumeCallback { device, volume ->
         handler.post {
-            if (device == null) return@post
+            if (cleared || device == null) return@post
             val percent = (volume * 100.0f / 127.0f).roundToInt().coerceIn(0, 100)
             if (device == primary) {
                 primaryPercent = percent
@@ -209,6 +236,22 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
             } else if (device == secondary) {
                 secondaryPercent = percent
                 publish()
+            }
+        }
+    }
+
+    private val metadataListener = BluetoothAdapter.OnMetadataChangedListener { device, key, _ ->
+        when (key) {
+            BluetoothDevice.METADATA_UNTETHERED_LEFT_BATTERY,
+            BluetoothDevice.METADATA_UNTETHERED_RIGHT_BATTERY,
+            BluetoothDevice.METADATA_UNTETHERED_CASE_BATTERY,
+            BluetoothDevice.METADATA_UNTETHERED_LEFT_CHARGING,
+            BluetoothDevice.METADATA_UNTETHERED_RIGHT_CHARGING,
+            BluetoothDevice.METADATA_UNTETHERED_CASE_CHARGING,
+            -> {
+                if (sameDevice(device, primary) || sameDevice(device, secondary)) {
+                    publish()
+                }
             }
         }
     }
@@ -229,6 +272,10 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
                         sharingActive = false
                         starting = false
                         stopping = false
+                        primary = null
+                        secondary = null
+                        syncMetadataListeners()
+                        syncSystemAudioBalance()
                         publish()
                     }
                 }
@@ -286,7 +333,9 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        cleared = true
         handler.removeCallbacksAndMessages(null)
+        clearMetadataListeners()
         try {
             ctx.unregisterReceiver(receiver)
         } catch (_: Exception) {
@@ -356,8 +405,12 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
     private fun refreshDevices() {
         val ad = adapter
         if (ad == null || !ad.isEnabled) {
+            primary = null
+            secondary = null
             candidates = emptyList()
             connectedList = emptyList()
+            syncMetadataListeners()
+            syncSystemAudioBalance()
             publish()
             return
         }
@@ -408,13 +461,41 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
                 prefs.edit().putString(KEY_LAST_SECONDARY, auto).apply()
             }
         }
+        syncMetadataListeners()
+        syncSystemAudioBalance()
         publish()
     }
+
+    @Suppress("DEPRECATION")
+    private fun activeCodecType(device: BluetoothDevice?): Int {
+        val proxy = a2dp ?: return -1
+        if (device == null) return -1
+        return runCatching { proxy.getCodecStatus(device)?.codecConfig?.codecType ?: -1 }.getOrDefault(-1)
+    }
+
+    private fun isLhdcCodec(type: Int): Boolean =
+        type == CODEC_TYPE_LHDCV5 || type == CODEC_TYPE_LHDCV3
 
     private fun refreshCodec() {
         primaryCodec = codecInfo(primary)
         secondaryCodec = codecInfo(secondary)
         refreshAptx()
+        val btOn = adapter?.isEnabled == true
+        val primType = if (btOn) activeCodecType(primary) else -1
+        val secType = if (btOn && sharingActive) activeCodecType(secondary) else -1
+        val activeLhdcType = when {
+            isLhdcCodec(primType) -> primType
+            isLhdcCodec(secType) -> secType
+            else -> -1
+        }
+        val wasLhdc = lhdcSoftwareActive
+        lhdcSoftwareActive = activeLhdcType != -1
+        if (activeLhdcType != -1 && (!wasLhdc || lastToastedLhdcType != activeLhdcType)) {
+            lastToastedLhdcType = activeLhdcType
+            say(R.string.audio_share_lhdc_sw_toast)
+        } else if (activeLhdcType == -1) {
+            lastToastedLhdcType = -1
+        }
         publish()
     }
 
@@ -511,6 +592,7 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
         Log.d(TAG, "Starting audio share: primary=${prim.address} -> secondary=${sec.address}")
         val started = mgr?.startSharing(sec, OplusA2dpSharingManager.SHARING_TYPE_BONDED) ?: false
         starting = started
+        syncSystemAudioBalance()
         publish()
         if (!started) say(R.string.audio_share_start_failed)
     }
@@ -538,6 +620,7 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
         }
         secondary = candidate
         prefs.edit().putString(KEY_LAST_SECONDARY, address).apply()
+        syncMetadataListeners()
         publish()
     }
 
@@ -703,6 +786,94 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
         handler.postDelayed({ publish() }, 500)
     }
 
+    /**
+     * Sets independent per-headset earbud routing:
+     * 0 = Stereo, 1 = Left bud only (Right muted + Mono), 2 = Right bud only (Left muted + Mono).
+     */
+    fun setChannelMode(main: Boolean, mode: Int) {
+        val device = (if (main) primary else secondary) ?: return
+        val clamped = mode.coerceIn(CHANNEL_MODE_STEREO, CHANNEL_MODE_RIGHT_ONLY)
+        try {
+            SystemProperties.set(channelProp(device), clamped.toString())
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to set ${channelProp(device)}", t)
+            publish()
+            return
+        }
+        syncSystemAudioBalance(forceResetIfStereo = main && clamped == CHANNEL_MODE_STEREO)
+        publish()
+    }
+
+    /**
+     * Toggles Left or Right earbud mute without ever allowing both buds to be muted at once:
+     * tapping Left while Stereo -> Right-only (Left muted); tapping Right while Stereo -> Left-only;
+     * tapping either the muted bud or the solo active bud restores Stereo.
+     */
+    fun toggleEarbud(main: Boolean, leftBud: Boolean) {
+        val device = (if (main) primary else secondary) ?: return
+        val current = channelModeValue(device)
+        val next = when (current) {
+            CHANNEL_MODE_STEREO -> if (leftBud) CHANNEL_MODE_RIGHT_ONLY else CHANNEL_MODE_LEFT_ONLY
+            else -> CHANNEL_MODE_STEREO
+        }
+        setChannelMode(main, next)
+    }
+
+    // ------------------------------------------------------------------------ metadata & balance
+
+    private fun syncMetadataListeners() {
+        if (cleared) return
+        val ad = adapter
+        val desired = LinkedHashMap<String, BluetoothDevice>()
+        if (ad != null && ad.isEnabled) {
+            primary?.let { desired[it.address.uppercase(Locale.ROOT)] = it }
+            secondary?.let { desired[it.address.uppercase(Locale.ROOT)] = it }
+        }
+        val stale = metadataDevices.keys.filter { it !in desired }
+        for (addr in stale) {
+            val dev = metadataDevices.remove(addr) ?: continue
+            runCatching { ad?.removeOnMetadataChangedListener(dev, metadataListener) }
+        }
+        if (ad == null || !ad.isEnabled) return
+        for ((addr, dev) in desired) {
+            if (addr in metadataDevices) continue
+            val added = runCatching {
+                ad.addOnMetadataChangedListener(dev, ctx.mainExecutor, metadataListener)
+            }.getOrDefault(false)
+            if (added) metadataDevices[addr] = dev
+        }
+    }
+
+    private fun clearMetadataListeners() {
+        val ad = adapter
+        for (dev in metadataDevices.values) {
+            runCatching { ad?.removeOnMetadataChangedListener(dev, metadataListener) }
+        }
+        metadataDevices.clear()
+    }
+
+    private fun syncSystemAudioBalance(forceResetIfStereo: Boolean = false) {
+        val btOn = adapter?.isEnabled == true
+        val prim = primary
+        if (sharingActive || starting) {
+            // Dual-headset sharing: hand clean Stereo PCM to Bluetooth so each headset applies its
+            // own persist.bluetooth.a2dp_sharing.ch.<ADDR> channel mode independently.
+            EarbudBalanceResetReceiver.clearSystemAudioBalance(ctx, forceZeroBalance = true)
+            return
+        }
+        if (!btOn || prim == null) {
+            // Disconnect / BT-off safety guard: never leave phone speakers stuck on Mono or one side.
+            EarbudBalanceResetReceiver.clearSystemAudioBalance(ctx, forceZeroBalance = true)
+            return
+        }
+        val mode = channelModeValue(prim)
+        if (mode == CHANNEL_MODE_STEREO) {
+            EarbudBalanceResetReceiver.clearSystemAudioBalance(ctx, forceZeroBalance = forceResetIfStereo)
+        } else {
+            EarbudBalanceResetReceiver.applySingleHeadsetBalance(ctx, prim.address, mode)
+        }
+    }
+
     fun setSharingCodec(codec: String) {
         try {
             SystemProperties.set(PROP_SHARING_CODEC, codec)
@@ -737,6 +908,12 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
         applyAptxMode(config, enabled)
         prefs.edit().putBoolean(DeviceKeys.APTX_LOW_LATENCY, enabled).apply()
         aptxLowLatency = enabled
+        publish()
+    }
+
+    fun setBtCodecLock(enabled: Boolean) {
+        prefs.edit().putBoolean(DeviceKeys.BT_CODEC_LOCK, enabled).apply()
+        CodecLockService.sync(ctx)
         publish()
     }
 
@@ -786,6 +963,7 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
                 Log.e(TAG, "Failed to cycle BluetoothAdapter", t)
             }
             withContext(Dispatchers.Main) {
+                if (cleared) return@withContext
                 offloadSwitching = false
                 refreshOffload()
                 refreshDevices()
@@ -818,10 +996,40 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
         return device.address
     }
 
-    private fun ui(device: BluetoothDevice?, codec: CodecInfo?): HeadsetUi? {
+    private fun metadataBattery(device: BluetoothDevice, key: Int): Int? = runCatching {
+        val raw = device.getMetadata(key) ?: return@runCatching null
+        val value = String(raw, Charsets.UTF_8).trim().toIntOrNull() ?: return@runCatching null
+        if (value in 0..100) value else null
+    }.getOrNull()
+
+    private fun metadataBoolean(device: BluetoothDevice, key: Int): Boolean = runCatching {
+        val raw = device.getMetadata(key) ?: return@runCatching false
+        String(raw, Charsets.UTF_8).trim().equals("true", ignoreCase = true)
+    }.getOrDefault(false)
+
+    private fun channelModeValue(device: BluetoothDevice?): Int =
+        if (device == null) CHANNEL_MODE_STEREO
+        else SystemProperties.getInt(channelProp(device), CHANNEL_MODE_STEREO)
+            .coerceIn(CHANNEL_MODE_STEREO, CHANNEL_MODE_RIGHT_ONLY)
+
+    private fun ui(device: BluetoothDevice?, codec: CodecInfo?, includeDetails: Boolean = false): HeadsetUi? {
         if (device == null) return null
         val battery = device.batteryLevel
-        return HeadsetUi(device.address, displayName(device), if (battery >= 0) battery else null, codec)
+        val hfpBattery = if (battery >= 0) battery else null
+        if (!includeDetails) return HeadsetUi(device.address, displayName(device), hfpBattery, codec)
+        return HeadsetUi(
+            address = device.address,
+            name = displayName(device),
+            battery = hfpBattery,
+            codec = codec,
+            leftBattery = metadataBattery(device, BluetoothDevice.METADATA_UNTETHERED_LEFT_BATTERY),
+            rightBattery = metadataBattery(device, BluetoothDevice.METADATA_UNTETHERED_RIGHT_BATTERY),
+            caseBattery = metadataBattery(device, BluetoothDevice.METADATA_UNTETHERED_CASE_BATTERY),
+            leftCharging = metadataBoolean(device, BluetoothDevice.METADATA_UNTETHERED_LEFT_CHARGING),
+            rightCharging = metadataBoolean(device, BluetoothDevice.METADATA_UNTETHERED_RIGHT_CHARGING),
+            caseCharging = metadataBoolean(device, BluetoothDevice.METADATA_UNTETHERED_CASE_CHARGING),
+            channelMode = channelModeValue(device),
+        )
     }
 
     private fun adjustValue(device: BluetoothDevice?): Int =
@@ -855,8 +1063,8 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
             sharing = sharingActive,
             starting = starting,
             stopping = stopping,
-            primary = if (btOn) ui(primary, primaryCodec) else null,
-            secondary = if (btOn) ui(secondary, if (secondary != null) secondaryCodec else null) else null,
+            primary = if (btOn) ui(primary, primaryCodec, includeDetails = true) else null,
+            secondary = if (btOn) ui(secondary, if (secondary != null) secondaryCodec else null, includeDetails = true) else null,
             candidates = if (btOn) candidates.mapNotNull { ui(it, null) } else emptyList(),
             connected = if (btOn) connectedList.mapNotNull { ui(it, null) } else emptyList(),
             primaryPercent = primaryPercent,
@@ -875,6 +1083,8 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
             offloadSwitching = offloadSwitching,
             aptxLowLatency = aptxLowLatency,
             aptxAvailable = aptxAvailable,
+            btCodecLockEnabled = CodecLockService.isEnabled(ctx),
+            lhdcSoftwareActive = btOn && lhdcSoftwareActive,
             engine = EngineInfo(
                 offloadDisabled = offloadDisabled,
                 sharingEnabled = masterOn,
@@ -882,6 +1092,7 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
                 sharingActive = sharingActive,
                 primaryCodec = primaryCodec?.let { it.name + " • " + it.detail }?.trimEnd(' ', '•'),
                 secondaryCodec = secondaryCodec?.let { it.name + " • " + it.detail }?.trimEnd(' ', '•'),
+                lhdcSoftwareActive = btOn && lhdcSoftwareActive,
             ),
             resetTick = resetTick,
         )
@@ -988,11 +1199,17 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
         BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC -> "LDAC"
         BluetoothCodecConfig.SOURCE_CODEC_TYPE_LC3 -> "LC3"
         BluetoothCodecConfig.SOURCE_CODEC_TYPE_OPUS -> "Opus"
+        CODEC_TYPE_APTX_ADAPTIVE -> "aptX Adaptive"
+        CODEC_TYPE_LHDCV5 -> "LHDC v5"
+        CODEC_TYPE_LHDCV3 -> "LHDC v3"
         else -> "Unknown"
     }
 
     private fun adjustProp(device: BluetoothDevice): String =
         PROP_ADJ_PREFIX + device.address.replace(":", "").uppercase(Locale.ROOT)
+
+    private fun channelProp(device: BluetoothDevice): String =
+        PROP_CHANNEL_PREFIX + device.address.replace(":", "").uppercase(Locale.ROOT)
 
     private companion object {
         const val TAG = "AudioShareSettings"
@@ -1009,6 +1226,8 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
         const val PROP_HOLD_MS = "bluetooth.a2dp_sharing.hold_ms"
         // + headset address without colons: how much later than its delay report a headset plays
         const val PROP_ADJ_PREFIX = "persist.bluetooth.a2dp_sharing.adj."
+        // + headset address without colons: 0 = Stereo, 1 = Left-only Mono, 2 = Right-only Mono
+        const val PROP_CHANNEL_PREFIX = "persist.bluetooth.a2dp_sharing.ch."
         // Read by OplusA2dpSharingService when sharing starts
         const val PROP_SHARING_CODEC = "persist.bluetooth.a2dp_sharing.codec"
         // Older versions switched offload off for sharing and recorded it here; read once to restore
@@ -1017,12 +1236,16 @@ class AudioShareViewModel(app: Application) : AndroidViewModel(app) {
         // Native BTAV_A2DP_CODEC_INDEX_SOURCE_APTX_ADAPTIVE and the aptX Adaptive mode bits of
         // codec_specific_4 the Bluetooth stack takes (Qualcomm APTX_HQ / APTX_LL).
         const val CODEC_TYPE_APTX_ADAPTIVE = 7
+        const val CODEC_TYPE_LHDCV5 = 8
+        const val CODEC_TYPE_LHDCV3 = 9
         const val APTX_MODE_HQ = 0x1000L
         const val APTX_MODE_LL = 0x2000L
 
         /** Same order as OplusA2dpSharingService: the codec shared is the first both headsets support. */
         @Suppress("DEPRECATION") // Vendor sharing uses these fixed native codec indices.
         val SHARING_CODEC_ORDER = intArrayOf(
+            CODEC_TYPE_LHDCV5,
+            CODEC_TYPE_LHDCV3,
             BluetoothCodecConfig.SOURCE_CODEC_TYPE_LDAC,
             BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX_HD,
             BluetoothCodecConfig.SOURCE_CODEC_TYPE_APTX,

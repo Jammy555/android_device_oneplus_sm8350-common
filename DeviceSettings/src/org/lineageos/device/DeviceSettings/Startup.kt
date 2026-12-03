@@ -16,6 +16,7 @@
 
 package org.lineageos.device.DeviceSettings
 
+import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -23,8 +24,18 @@ import android.os.UserManager
 import android.util.Log
 import java.util.concurrent.Executors
 import org.lineageos.device.DeviceSettings.audioshare.SeparateAppSoundManager
+import org.lineageos.device.DeviceSettings.bluetooth.CodecLockService
 import org.lineageos.device.DeviceSettings.dock.SmartDockService
+import org.lineageos.device.DeviceSettings.network.DualWifiService
 import org.lineageos.device.DeviceSettings.network.NetworkBandsRestore
+
+/** Persistent process entry point: re-arms hardware & automation on process restart after a crash. */
+class DeviceSettingsApplication : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Startup.restoreAll(this, async = true)
+    }
+}
 
 class Startup : BroadcastReceiver() {
 
@@ -39,15 +50,7 @@ class Startup : BroadcastReceiver() {
         val pending = goAsync()
         executor.execute {
             try {
-                DeviceRestore.restoreFastCharge(context)
-                DeviceRestore.restoreVibStrength(context)
-                NetworkBandsRestore.restoreNrModeSettings(context)
-
-                val userManager = context.getSystemService(UserManager::class.java)
-                if (userManager == null || userManager.isUserUnlocked) {
-                    SmartDockService.restoreState(context)
-                    SeparateAppSoundManager.getInstance(context).updateRouting()
-                }
+                restoreNow(context)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to restore hardware settings during startup", e)
             } finally {
@@ -56,9 +59,41 @@ class Startup : BroadcastReceiver() {
         }
     }
 
-    private companion object {
-        const val TAG = "DeviceSettingsStartup"
-        const val ACTION_INITIALIZE = "lineageos.intent.action.INITIALIZE_LINEAGE_HARDWARE"
-        val executor = Executors.newSingleThreadExecutor()
+    companion object {
+        private const val TAG = "DeviceSettingsStartup"
+        private const val ACTION_INITIALIZE = "lineageos.intent.action.INITIALIZE_LINEAGE_HARDWARE"
+        private val executor = Executors.newSingleThreadExecutor()
+
+        @JvmStatic
+        fun restoreAll(context: Context, async: Boolean) {
+            val appCtx = context.applicationContext
+            if (!async) {
+                restoreNow(appCtx)
+                return
+            }
+            executor.execute {
+                try {
+                    restoreNow(appCtx)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to restore hardware settings in process init", e)
+                }
+            }
+        }
+
+        private fun restoreNow(context: Context) {
+            DeviceRestore.restoreFastCharge(context)
+            NetworkBandsRestore.restoreNrModeSettings(context)
+
+            val userManager = context.getSystemService(UserManager::class.java)
+            if (userManager == null || userManager.isUserUnlocked) {
+                DisplayAutomationService.init(context)
+                SmartDockService.restoreState(context)
+                if (SeparateAppSoundManager.isEnabled(context)) {
+                    SeparateAppSoundManager.getInstance(context).updateRouting()
+                }
+                DualWifiService.apply(context)
+                CodecLockService.sync(context)
+            }
+        }
     }
 }

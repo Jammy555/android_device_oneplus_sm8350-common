@@ -19,6 +19,9 @@ package org.lineageos.device.DeviceSettings.powertools
 import android.content.ComponentName
 import android.content.Intent
 import org.lineageos.device.DeviceSettings.audioshare.AudioShareActivity
+import org.lineageos.device.DeviceSettings.audioshare.AudioShareTileService
+import org.lineageos.device.DeviceSettings.network.DualWifiActivity
+import org.lineageos.device.DeviceSettings.network.DualWifiTileService
 import org.lineageos.device.DeviceSettings.ui.ComposeHostActivity
 import org.lineageos.device.DeviceSettings.ui.Screen
 
@@ -28,9 +31,16 @@ class PowertoolsActivity : ComposeHostActivity() {
 
     override fun redirect(): Intent? {
         val component = intent?.getParcelableExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName::class.java)
-        if (component != null && component.className.contains("AudioShare")) {
-            return Intent(this, AudioShareActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
+            ?: return null
+        if (component.packageName != packageName) return null
+        return when (component.className) {
+            AudioShareTileService::class.java.name,
+            AudioShareActivity::class.java.name ->
+                Intent(this, AudioShareActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
+            DualWifiTileService::class.java.name,
+            DualWifiActivity::class.java.name ->
+                Intent(this, DualWifiActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
+            else -> null
         }
-        return null
     }
 }

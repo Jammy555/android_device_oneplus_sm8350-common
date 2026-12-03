@@ -12,7 +12,13 @@
     <string name="audio_share_engine_title">Audio engine</string>
     <string name="audio_share_engine_label">Engine</string>
     <string name="audio_share_engine_sw">Software encoding</string>
+    <string name="audio_share_engine_sw_lhdc">CPU software encoding (LHDC active — DSP offload bypassed)</string>
     <string name="audio_share_engine_hw">Hexagon DSP offload (software encoding while sharing)</string>
+    <string name="audio_share_lhdc_sw_toast">LHDC active — encoding on CPU software path (DSP offload unsupported)</string>
+    <string name="audio_share_lhdc_sw_banner_title">LHDC runs on CPU software encoder</string>
+    <string name="audio_share_lhdc_sw_banner_summary">Hexagon DSP does not offload LHDC; tap for details</string>
+    <string name="audio_share_lhdc_sw_dialog_title">LHDC software encoding</string>
+    <string name="audio_share_lhdc_sw_dialog_body">LHDC v3 and v5 do not support Hexagon DSP hardware offload on this device, so audio encodes through the CPU software path even when Hardware Offload is turned on. Single-headset playback and two-headset Audio Sharing (matching LHDC version, capped at 500 kbps) both run over software encoding.</string>
     <string name="audio_share_engine_prop">Offload disabled property</string>
     <string name="audio_share_engine_sharing">Audio sharing</string>
     <string name="audio_share_engine_codec">Sharing codec</string>

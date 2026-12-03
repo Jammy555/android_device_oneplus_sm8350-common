@@ -16,6 +16,8 @@
 package org.lineageos.device.DeviceSettings.dock
 
 import android.annotation.SuppressLint
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.app.KeyguardManager
@@ -35,14 +37,13 @@ import android.graphics.Canvas
 import android.graphics.PixelFormat
 import android.graphics.Point
 import android.graphics.Rect
-import android.graphics.drawable.ClipDrawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
+import android.hardware.display.DisplayManager
 import android.os.BatteryManager
 import android.net.Uri
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.UserHandle
 import android.os.UserManager
 import android.os.VibrationEffect
@@ -51,6 +52,7 @@ import android.text.format.DateUtils
 import android.util.Log
 import android.util.Patterns
 import android.view.ContextThemeWrapper
+import android.view.Display
 import android.view.DragEvent
 import android.view.Gravity
 import android.view.GestureDetector
@@ -66,15 +68,26 @@ import com.android.internal.util.ScreenshotHelper
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -87,6 +100,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import org.lineageos.device.DeviceSettings.R
 import org.lineageos.device.DeviceSettings.ui.dock.HistoryCard
+import org.lineageos.device.DeviceSettings.ui.dock.HistoryEntry
 import org.lineageos.device.DeviceSettings.ui.dock.toHistoryEntry
 import org.lineageos.device.DeviceSettings.ui.theme.DeviceSettingsTheme
 import org.lineageos.device.DeviceSettings.Utils
@@ -115,6 +129,11 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
     SharedPreferences.OnSharedPreferenceChangeListener {
 
     private lateinit var windowManager: WindowManager
+    private lateinit var displayManager: DisplayManager
+    private lateinit var powerManager: PowerManager
+    private lateinit var userManager: UserManager
+    private lateinit var keyguardManager: KeyguardManager
+    private var vibrator: Vibrator? = null
     private var pillHandle: View? = null
     private var quickControls: DockQuickControls? = null
     private var quickGesture = false
@@ -128,6 +147,17 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
     private val screenshotHandler = Handler(Looper.getMainLooper())
     private var batteryPercent = -1
     private var batteryCharging = false
+    private var batteryChargingPaused = false
+    private var batteryReceiverRegistered = false
+    private var clipboardListenerRegistered = false
+    private var lastDisplayState = Display.STATE_UNKNOWN
+    private var lastDisplayRotation = -1
+    private var lastScreenWidth = 0
+    private var lastScreenHeight = 0
+    private var lastDensityDpi = 0
+    private var lastNightMode = 0
+    private var lastOrientation = Configuration.ORIENTATION_UNDEFINED
+    private var lastCanShow = false
     private val holdHandle = Runnable {
         val pill = pillHandle
         if (pill != null && !isPillDragging && canShow()) {
@@ -138,18 +168,26 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
     }
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 0)
-            batteryPercent = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1
-            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            batteryCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL || intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-            updateBatteryGrip()
+            if (!batteryReceiverRegistered || destroyed || !isScreenInteractive()) return
+            applyBatteryIntent(intent, animate = true)
         }
     }
+    private sealed interface ShelfRow {
+        data class DayHeader(val day: String) : ShelfRow
+        data class Card(val item: DockItem, val entry: HistoryEntry) : ShelfRow
+    }
+
     private var shelfWindow: View? = null
     private var shelfOwner: DockQuickControls.OverlayOwner? = null
     private var expandedItemId by mutableLongStateOf(-1L)
+    private var shelfRows by mutableStateOf<List<ShelfRow>>(emptyList())
+    private var shelfSessionSnapshot by mutableLongStateOf(0L)
+    private val screenshotWatchdog = Runnable {
+        if (takingScreenshot) {
+            Log.w(TAG, "Screenshot callback timed out; restoring pill handle")
+            restoreScreenshotHandle()
+        }
+    }
     private var imageViewerWindow: View? = null
     private var dragSource: View? = null
     private var pastePopup: View? = null
@@ -181,6 +219,7 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
     private var traySession = 0L
     private var dismissedSession = 0L
     private var clipboardStamp = -1L
+    private var scheduledClipTimeoutStamp = -1L
     private var loadGeneration = 0
     private var currentViewerBitmap: Bitmap? = null
     private lateinit var prefs: SharedPreferences
@@ -197,9 +236,31 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
         }
     }
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != Display.DEFAULT_DISPLAY || destroyed) return
+            val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
+            val state = display?.state ?: Display.STATE_UNKNOWN
+            val rotation = display?.rotation ?: -1
+            if (state == lastDisplayState && rotation == lastDisplayRotation) return
+            if (state != Display.STATE_ON) {
+                lastDisplayState = state
+                lastDisplayRotation = rotation
+                lastCanShow = false
+                removeShelfWindow()
+                removePillHandle()
+                unregisterBatteryReceiver()
+                unregisterClipboardListener()
+                return
+            }
+            reconcileDisplayState()
+        }
+    }
     private val lockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (canShow()) {
+            if (Intent.ACTION_SCREEN_OFF != intent.action && canShow()) {
                 if (database != null) createPillHandle()
             } else {
                 removeShelfWindow()
@@ -208,32 +269,177 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
         }
     }
 
+    private fun isScreenInteractive(): Boolean {
+        if (!powerManager.isInteractive) return false
+        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
+        return display == null || display.state == Display.STATE_ON
+    }
+
+    private fun isLandscapeNow(): Boolean {
+        val bounds = windowManager.currentWindowMetrics.bounds
+        return if (bounds.width() > 0 && bounds.height() > 0) {
+            bounds.width() > bounds.height()
+        } else {
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        }
+    }
+
     private fun dockAvailable(): Boolean =
         !destroyed && prefs.getBoolean(KEY_DOCK_ENABLE, false) &&
+            isScreenInteractive() &&
             ActivityManager.getCurrentUser() == UserHandle.myUserId() &&
-            getSystemService(UserManager::class.java).isUserUnlocked &&
-            !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+            userManager.isUserUnlocked &&
+            !keyguardManager.isKeyguardLocked
 
     private fun canShow(): Boolean = dockAvailable() &&
-        !(prefs.getBoolean(KEY_HIDE_LANDSCAPE, false) &&
-            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+        !(prefs.getBoolean(KEY_HIDE_LANDSCAPE, false) && isLandscapeNow())
+
+    private fun applyBatteryIntent(intent: Intent, animate: Boolean, updateView: Boolean = true) {
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 0)
+        val nextPercent = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        val nextCharging = status == BatteryManager.BATTERY_STATUS_CHARGING
+        val nextPaused = plugged && status == BatteryManager.BATTERY_STATUS_NOT_CHARGING
+        if (nextPercent == batteryPercent && nextCharging == batteryCharging && nextPaused == batteryChargingPaused) {
+            return
+        }
+        batteryPercent = nextPercent
+        batteryCharging = nextCharging
+        batteryChargingPaused = nextPaused
+        if (updateView) updateBatteryGrip(animate = animate)
+    }
+
+    private fun registerBatteryReceiver(updateView: Boolean = false) {
+        if (batteryReceiverRegistered || destroyed || !isScreenInteractive()) return
+        val sticky = registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        batteryReceiverRegistered = true
+        if (sticky != null) {
+            applyBatteryIntent(sticky, animate = false, updateView = updateView)
+        }
+    }
+
+    private fun unregisterBatteryReceiver() {
+        if (!batteryReceiverRegistered) return
+        batteryReceiverRegistered = false
+        runCatching { unregisterReceiver(batteryReceiver) }
+    }
+
+    private fun shouldListenClipboard(): Boolean =
+        dockAvailable() &&
+            (prefs.getBoolean(KEY_CAPTURE, true) ||
+                prefs.getInt(KEY_CLIPBOARD_TIMEOUT, 0) in listOf(1, 10))
+
+    private fun registerClipboardListener() {
+        if (clipboardListenerRegistered || destroyed) return
+        clipboard.addPrimaryClipChangedListener(clipboardListener)
+        clipboardListenerRegistered = true
+    }
+
+    private fun unregisterClipboardListener() {
+        if (!clipboardListenerRegistered) return
+        clipboardListenerRegistered = false
+        runCatching { clipboard.removePrimaryClipChangedListener(clipboardListener) }
+    }
+
+    private fun syncBackgroundListeners() {
+        if (shouldListenClipboard()) {
+            registerClipboardListener()
+        } else {
+            unregisterClipboardListener()
+        }
+        if (pillHandle == null || !isScreenInteractive() || destroyed) {
+            unregisterBatteryReceiver()
+        }
+    }
+
+    private fun snapshotDisplayState(config: Configuration = resources.configuration) {
+        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
+        lastDisplayState = display?.state ?: Display.STATE_UNKNOWN
+        lastDisplayRotation = display?.rotation ?: -1
+        lastScreenWidth = screenWidth
+        lastScreenHeight = screenHeight
+        lastDensityDpi = config.densityDpi
+        lastNightMode = config.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        lastOrientation = if (screenWidth > screenHeight) {
+            Configuration.ORIENTATION_LANDSCAPE
+        } else {
+            Configuration.ORIENTATION_PORTRAIT
+        }
+        lastCanShow = canShow()
+    }
+
+    private fun reconcileDisplayState(config: Configuration = resources.configuration) {
+        if (destroyed) return
+        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
+        val displayState = display?.state ?: Display.STATE_UNKNOWN
+        val displayRotation = display?.rotation ?: -1
+        updateScreenSize()
+        val show = canShow()
+        val densityDpi = config.densityDpi
+        val nightMode = config.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val orientation = if (screenWidth > screenHeight) {
+            Configuration.ORIENTATION_LANDSCAPE
+        } else {
+            Configuration.ORIENTATION_PORTRAIT
+        }
+        val boundsChanged = screenWidth != lastScreenWidth || screenHeight != lastScreenHeight
+        val visualChanged = boundsChanged ||
+            orientation != lastOrientation ||
+            displayRotation != lastDisplayRotation ||
+            densityDpi != lastDensityDpi ||
+            nightMode != lastNightMode
+        val showBecameTrue = show && !lastCanShow
+        lastDisplayState = displayState
+        lastDisplayRotation = displayRotation
+        lastScreenWidth = screenWidth
+        lastScreenHeight = screenHeight
+        lastDensityDpi = densityDpi
+        lastNightMode = nightMode
+        lastOrientation = orientation
+        lastCanShow = show
+        if (!show) {
+            removeShelfWindow()
+            removePillHandle()
+            syncBackgroundListeners()
+            return
+        }
+        syncBackgroundListeners()
+        if (database == null) return
+        if (pillHandle == null) {
+            createPillHandle()
+            showRecentPastePopup()
+        } else if (visualChanged || showBecameTrue) {
+            removeShelfWindow()
+            removePillHandle()
+            createPillHandle()
+            showRecentPastePopup()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         prefs = defaultPrefs()
         prefs.registerOnSharedPreferenceChangeListener(this)
         windowManager = getSystemService(WindowManager::class.java)
+        displayManager = getSystemService(DisplayManager::class.java)
+        powerManager = getSystemService(PowerManager::class.java)
+        userManager = getSystemService(UserManager::class.java)
+        keyguardManager = getSystemService(KeyguardManager::class.java)
+        vibrator = getSystemService(Vibrator::class.java)
         updateScreenSize()
         isRightEdge = "right" == prefs.getString(KEY_HANDLE_POSITION, "right")
         autoFade = prefs.getBoolean(KEY_AUTO_FADE, false)
         clipboard = getSystemService(ClipboardManager::class.java)
-        clipboard.addPrimaryClipChangedListener(clipboardListener)
         val lock = IntentFilter(Intent.ACTION_SCREEN_OFF)
         lock.addAction(Intent.ACTION_USER_PRESENT)
         lock.addAction(Intent.ACTION_USER_SWITCHED)
         // These actions are protected; USER_PRESENT comes from SystemUI's separate UID.
         registerReceiver(lockReceiver, lock, Context.RECEIVER_EXPORTED)
-        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        displayManager.registerDisplayListener(displayListener, handler)
+        snapshotDisplayState()
+        syncBackgroundListeners()
         DockInputService.setListener(this)
         io.execute {
             try {
@@ -247,6 +453,9 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
                     database = db
                     contentManager = content
                     db.addListener(this)
+                    updateScreenSize()
+                    snapshotDisplayState()
+                    syncBackgroundListeners()
                     if (canShow()) createPillHandle()
                     captureClipboard()
                     showRecentPastePopup()
@@ -268,6 +477,13 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
             stopSelf()
             return START_NOT_STICKY
         }
+        if (database != null) {
+            if (canShow()) {
+                if (pillHandle == null) createPillHandle()
+            } else {
+                syncBackgroundListeners()
+            }
+        }
         return START_STICKY
     }
 
@@ -276,16 +492,18 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
     override fun onDestroy() {
         destroyed = true
         DockInputService.setListener(null)
-        clipboard.removePrimaryClipChangedListener(clipboardListener)
+        unregisterClipboardListener()
         prefs.unregisterOnSharedPreferenceChangeListener(this)
-        unregisterReceiver(lockReceiver)
-        unregisterReceiver(batteryReceiver)
+        runCatching { displayManager.unregisterDisplayListener(displayListener) }
+        runCatching { unregisterReceiver(lockReceiver) }
+        unregisterBatteryReceiver()
         database?.removeListener(this)
         contentManager?.close()
         removeShelfWindow()
         removePillHandle()
         io.shutdown()
         handler.removeCallbacksAndMessages(null)
+        screenshotHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
@@ -297,13 +515,7 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
 
     override fun onConfigurationChanged(configuration: Configuration) {
         super.onConfigurationChanged(configuration)
-        updateScreenSize()
-        removeShelfWindow()
-        removePillHandle()
-        if (canShow() && database != null) {
-            createPillHandle()
-            showRecentPastePopup()
-        }
+        reconcileDisplayState(configuration)
     }
 
     override fun onSharedPreferenceChanged(prefs: SharedPreferences, key: String?) {
@@ -315,13 +527,26 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
         if (KEY_AUTO_FADE == key || KEY_FADE_TRANSPARENCY == key) resetHandleFadeTimer()
         if (KEY_HIDE_LANDSCAPE == key || KEY_HANDLE_POSITION == key) {
             isRightEdge = "right" == prefs.getString(KEY_HANDLE_POSITION, "right")
+            updateScreenSize()
             removeShelfWindow()
             removePillHandle()
-            if (canShow() && database != null) createPillHandle()
+            if (canShow() && database != null) {
+                createPillHandle()
+            } else {
+                snapshotDisplayState()
+                syncBackgroundListeners()
+            }
         }
-        if (KEY_CAPTURE == key) captureClipboard()
-        if (KEY_CLIPBOARD_TIMEOUT == key) DockClipboardTimeout.schedule(this)
-        if (KEY_BATTERY_RAIL == key) updateBatteryGrip()
+        if (KEY_CAPTURE == key) {
+            syncBackgroundListeners()
+            captureClipboard()
+        }
+        if (KEY_CLIPBOARD_TIMEOUT == key) {
+            scheduledClipTimeoutStamp = -1L
+            syncBackgroundListeners()
+            DockClipboardTimeout.schedule(this)
+        }
+        if (KEY_BATTERY_RAIL == key) updateBatteryGrip(animate = false)
         if (KEY_BLUR == key) {
             quickControls?.dismiss()
             quickControls = null
@@ -345,8 +570,11 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
             dismissPastePopup()
         }
         if (changed) dismissedSession = -1
-        captureClipboard()
-        if (eligible) showRecentPastePopup()
+        if (!dockAvailable()) return
+        if (eligible) {
+            captureClipboard()
+            showRecentPastePopup()
+        }
     }
 
     private fun showRecentPastePopup() {
@@ -422,11 +650,17 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
         handler.postDelayed(dismissPastePopupRunnable, 7000L)
     }
 
-    private fun dismissPastePopup() {
+    private fun dismissPastePopup(immediate: Boolean = false) {
         handler.removeCallbacks(dismissPastePopupRunnable)
-        val view = pastePopup
-        if (view != null) {
-            pastePopup = null
+        val view = pastePopup ?: return
+        pastePopup = null
+        view.animate().cancel()
+        if (immediate) {
+            try {
+                windowManager.removeView(view)
+            } catch (_: Exception) {
+            }
+        } else {
             view.animate().alpha(0f).translationX((if (isRightEdge) dp(16) else -dp(16)).toFloat())
                 .setDuration(150)
                 .withEndAction {
@@ -435,8 +669,8 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
                     } catch (_: Exception) {
                     }
                 }.start()
+            restorePillSize()
         }
-        restorePillSize()
     }
 
     private fun expandPillSlightly() {
@@ -464,28 +698,45 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
     }
 
     private fun updatePillDimensions() {
+        updateScreenSize()
         computePillDimensions()
         val pill = pillHandle
         if (pill != null && !isShelfExpanded && !isActiveDragSession) {
+            val edge = dockInsets()
+            val minY = edge.top + dp(8)
+            val maxY = max(minY, screenHeight - edge.bottom - pillNormalHeight - dp(8))
+            pillCurrentY = pillCurrentY.coerceIn(minY, maxY)
             val params = pillParams()
             params.width = pillNormalWidth
             params.height = pillNormalHeight
+            params.y = pillCurrentY
             windowManager.updateViewLayout(pill, params)
-            updateBatteryGrip()
+            updateBatteryGrip(animate = false)
         }
     }
 
     private fun captureClipboard() {
-        DockClipboardTimeout.schedule(this)
-        val content = contentManager
-        if (content == null || !dockAvailable() || !DockInputService.connected() || !prefs.getBoolean(KEY_CAPTURE, true)) return
+        if (!dockAvailable()) return
         try {
-            val description = clipboard.primaryClipDescription
-            if (description == null ||
-                description.timestamp == clipboardStamp ||
-                (description.extras != null && description.extras.getBoolean(DockInputService.OWN_CLIP, false))
-            ) return
-            clipboardStamp = description.timestamp
+            val description = clipboard.primaryClipDescription ?: return
+            val clipTimestamp = description.timestamp
+            if (clipTimestamp != scheduledClipTimeoutStamp &&
+                prefs.getInt(KEY_CLIPBOARD_TIMEOUT, 0) in listOf(1, 10)
+            ) {
+                scheduledClipTimeoutStamp = clipTimestamp
+                DockClipboardTimeout.schedule(this)
+            }
+            val content = contentManager
+            if (content == null || !DockInputService.connected() || !prefs.getBoolean(KEY_CAPTURE, true)) return
+            if (clipTimestamp == clipboardStamp) return
+            val extras = description.extras
+            if (extras != null && (extras.getBoolean(DockInputService.OWN_CLIP, false) ||
+                    extras.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false))
+            ) {
+                clipboardStamp = clipTimestamp
+                return
+            }
+            clipboardStamp = clipTimestamp
             val clip = clipboard.primaryClip ?: return
             openAfterCapture = true
             dismissedSession = -1
@@ -519,14 +770,18 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
     // =========================================================================
 
     private fun createPillHandle() {
-        if (pillHandle != null) return
+        if (pillHandle != null || destroyed) return
+        updateScreenSize()
         val pill = LayoutInflater.from(ContextThemeWrapper(this, R.style.Theme_DeviceSettings))
             .inflate(R.layout.dock_pill_handle, null)
         pillHandle = pill
         computePillDimensions()
 
+        val edge = dockInsets()
+        val minY = edge.top + dp(8)
+        val maxY = max(minY, screenHeight - edge.bottom - pillNormalHeight - dp(8))
         val savedY = prefs.getInt(KEY_HANDLE_Y, screenHeight / 3)
-        pillCurrentY = max(100, min(screenHeight - 300, savedY))
+        pillCurrentY = savedY.coerceIn(minY, maxY)
 
         val params = WindowManager.LayoutParams(
             pillNormalWidth, pillNormalHeight,
@@ -570,10 +825,13 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
             playHapticTick()
             true
         }
-        updateBatteryGrip()
+        registerBatteryReceiver(updateView = false)
+        syncBackgroundListeners()
+        updateBatteryGrip(animate = false)
 
         if (takingScreenshot) pill.visibility = View.INVISIBLE
         windowManager.addView(pill, params)
+        snapshotDisplayState()
         resetHandleFadeTimer()
     }
 
@@ -593,20 +851,39 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
         quickControls?.dismiss()
         quickControls = null
         quickGesture = false
-        dismissPastePopup()
+        dismissPastePopup(immediate = true)
         pillHandle?.let {
-            windowManager.removeView(it)
+            it.animate().cancel()
+            it.findViewById<View>(R.id.dock_pill_body)?.animate()?.cancel()
+            it.findViewById<View>(R.id.dock_pill_grip)?.animate()?.cancel()
+            it.findViewById<View>(R.id.dock_pill_drop_container)?.animate()?.cancel()
+            runCatching { windowManager.removeView(it) }
             pillHandle = null
         }
+        unregisterBatteryReceiver()
+        syncBackgroundListeners()
     }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupPillTouchListener(pill: View) {
         var cancelled = false
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        var dragMinY = 40f
+        var dragMaxY = 40f
         pillTaps = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(event: MotionEvent) = true
             override fun onSingleTapUp(event: MotionEvent): Boolean {
-                if (canShow() && !quickGesture) pill.performClick()
+                if (!prefs.getBoolean(KEY_DOUBLE_TAP_SCREENSHOT, true) &&
+                    canShow() && !quickGesture && !isPillDragging && !takingScreenshot) {
+                    pill.performClick()
+                }
+                return true
+            }
+            override fun onSingleTapConfirmed(event: MotionEvent): Boolean {
+                if (prefs.getBoolean(KEY_DOUBLE_TAP_SCREENSHOT, true) &&
+                    canShow() && !quickGesture && !isPillDragging && !takingScreenshot) {
+                    pill.performClick()
+                }
                 return true
             }
             override fun onDoubleTap(event: MotionEvent) = true
@@ -636,6 +913,11 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
                     quickControls = null
                     quickGesture = false
                     dismissPastePopup()
+                    updateScreenSize()
+                    val edge = dockInsets()
+                    val params = pillParams()
+                    dragMinY = (edge.top + dp(8)).toFloat()
+                    dragMaxY = max(dragMinY, (screenHeight - edge.bottom - params.height - dp(8)).toFloat())
                     lastTouchX = event.rawX
                     lastTouchY = event.rawY
                     isPillDragging = false
@@ -654,17 +936,21 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
                     }
                     val totalDx = event.rawX - lastTouchX
                     val totalDy = event.rawY - lastTouchY
-                    val slop = ViewConfiguration.get(this).scaledTouchSlop
-                    if (!isPillDragging && (abs(totalDx) > slop || abs(totalDy) > slop)) {
+                    if (!isPillDragging && (abs(totalDx) > touchSlop || abs(totalDy) > touchSlop)) {
                         isPillDragging = true
                         handler.removeCallbacks(holdHandle)
                     }
                     if (isPillDragging) {
                         val params = pillParams()
-                        params.gravity = Gravity.START or Gravity.TOP
-                        params.x = max(0f, min((screenWidth - params.width).toFloat(), event.rawX - params.width / 2.0f)).toInt()
-                        params.y = max(40f, min((screenHeight - params.height - 40).toFloat(), event.rawY - params.height / 2.0f)).toInt()
-                        windowManager.updateViewLayout(pill, params)
+                        val nextGravity = Gravity.START or Gravity.TOP
+                        val nextX = max(0f, min((screenWidth - params.width).toFloat(), event.rawX - params.width / 2.0f)).toInt()
+                        val nextY = (event.rawY - params.height / 2.0f).coerceIn(dragMinY, dragMaxY).toInt()
+                        if (params.gravity != nextGravity || params.x != nextX || params.y != nextY) {
+                            params.gravity = nextGravity
+                            params.x = nextX
+                            params.y = nextY
+                            windowManager.updateViewLayout(pill, params)
+                        }
                     }
                     true
                 }
@@ -738,6 +1024,8 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
         takingScreenshot = true
         cancelPillTap()
         handler.removeCallbacks(holdHandle)
+        handler.removeCallbacks(screenshotWatchdog)
+        handler.postDelayed(screenshotWatchdog, 2500L)
         quickControls?.dismiss()
         quickControls = null
         removeShelfWindow()
@@ -764,6 +1052,7 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
     }
 
     private fun restoreScreenshotHandle() {
+        handler.removeCallbacks(screenshotWatchdog)
         takingScreenshot = false
         if (!destroyed && canShow()) {
             pillHandle?.visibility = View.VISIBLE
@@ -788,19 +1077,36 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
             .apply()
     }
 
-    private fun updateBatteryGrip() {
+    private fun updateBatteryGrip(animate: Boolean = true) {
         val pill = pillHandle ?: return
         val grip = pill.findViewById<DockBatteryRailView>(R.id.dock_pill_grip)
-        grip.layoutParams = grip.layoutParams.apply {
-            width = minOf(dp(8), pillNormalWidth / 3)
-            height = (pillNormalHeight * 0.72f).toInt()
+        val targetW = minOf(dp(12), (pillNormalWidth * 0.52f).toInt().coerceAtLeast(dp(8)))
+        val targetH = (pillNormalHeight * 0.78f).toInt()
+        val lp = grip.layoutParams
+        if (lp.width != targetW || lp.height != targetH) {
+            lp.width = targetW
+            lp.height = targetH
+            grip.layoutParams = lp
         }
-        // Fill follows the charge with a spring, the colour cross-fades between bands, and while
-        // charging a bright wave keeps travelling from the bottom to the top of the fill.
+        // Fill follows the charge with a spring, the colour cross-fades between bands, active
+        // charging pulses briefly on plug-in / +1% gain then rests at 0 FPS with a glowing crown
+        // bolt above the rail, and paused charging shows crown pause bars + a meniscus hold cap.
         grip.setRailEnabled(batteryPercent >= 0 && prefs.getBoolean(KEY_BATTERY_RAIL, true))
-        grip.setBattery(if (batteryPercent < 0) 100 else batteryPercent, batteryCharging && batteryPercent >= 0)
-        pill.contentDescription = if (batteryPercent < 0) getString(R.string.dock_handle_controls)
-            else getString(R.string.dock_handle_battery, batteryPercent)
+        grip.setBattery(
+            if (batteryPercent < 0) 100 else batteryPercent,
+            batteryCharging && batteryPercent >= 0,
+            batteryChargingPaused && batteryPercent >= 0,
+            animate = animate,
+        )
+        val description = when {
+            batteryPercent < 0 -> getString(R.string.dock_handle_controls)
+            batteryChargingPaused -> getString(R.string.dock_handle_battery_paused, batteryPercent)
+            batteryCharging -> getString(R.string.dock_handle_battery_charging, batteryPercent)
+            else -> getString(R.string.dock_handle_battery, batteryPercent)
+        }
+        if (pill.contentDescription != description) {
+            pill.contentDescription = description
+        }
     }
 
     /** ColorOS-style squish while the handle is pressed, springing back when released. */
@@ -941,6 +1247,7 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
     private fun openShelf(contextual: Boolean, inwardVelocityDpPerSecond: Float = 0f) {
         if (takingScreenshot) return
         if (!canShow() || database == null || shelfWindow != null) return
+        updateScreenSize()
         dismissPastePopup()
         this.contextual = contextual
         traySession = editorSession
@@ -973,8 +1280,72 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
         setupShelfDragReposition(window.findViewById(R.id.dock_shelf_header))
         setupShelfResize(window.findViewById(R.id.dock_shelf_resize_bar))
         // Clip the viewport itself; tall child cards can otherwise draw over the fixed header.
-        window.findViewById<View>(R.id.dock_shelf_scroll).addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-            v.clipBounds = Rect(0, 0, v.width, v.height)
+        val scrollClip = Rect()
+        val shelfCompose = window.findViewById<ComposeView>(R.id.dock_items_compose)
+        shelfCompose.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (scrollClip.right != v.width || scrollClip.bottom != v.height) {
+                scrollClip.set(0, 0, v.width, v.height)
+                v.clipBounds = scrollClip
+            }
+        }
+        shelfRows = emptyList()
+        shelfSessionSnapshot = traySession
+        shelfCompose.setContent {
+            val rows = shelfRows
+            val currentExpandedId = expandedItemId
+            val currentSession = shelfSessionSnapshot
+            DeviceSettingsTheme(dynamicColor = Utils.useDynamicColors(this@SmartDockService)) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    itemsIndexed(
+                        items = rows,
+                        key = { index, row ->
+                            when (row) {
+                                is ShelfRow.DayHeader -> "day_${index}_${row.day}"
+                                is ShelfRow.Card -> row.item.id
+                            }
+                        },
+                    ) { _, row ->
+                        when (row) {
+                            is ShelfRow.DayHeader -> Text(
+                                text = row.day,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 0.dp)
+                                    .semantics { heading() },
+                            )
+                            is ShelfRow.Card -> HistoryCard(
+                                entry = row.entry,
+                                expanded = currentExpandedId == row.item.id,
+                                onToggle = {
+                                    expandedItemId =
+                                        if (expandedItemId == row.item.id) -1L else row.item.id
+                                },
+                                onCopy = { copyItem(row.item) },
+                                onShare = { shareItem(row.item) },
+                                onOpen = {
+                                    when (row.item.type) {
+                                        DockItem.TYPE_IMAGE -> showInbuiltImageViewer(row.item)
+                                        DockItem.TYPE_TEXT -> openWebLink(row.item.textContent)
+                                        else -> shareItem(row.item)
+                                    }
+                                },
+                                onDelete = { runStorageAction { database?.deleteItem(row.item.id) } },
+                                onLongClick = { startDragOut(shelfCompose, row.item) },
+                                onPaste = if (editorEligible) {
+                                    { pasteItem(row.item, currentSession) }
+                                } else null,
+                                compact = true,
+                            )
+                        }
+                    }
+                }
+            }
         }
         window.setOnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_OUTSIDE && !outgoing && !this.contextual) {
@@ -996,14 +1367,18 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
             }
             false
         }
+        // Always clamp against full-screen WindowMetrics insets (null), never window-local insets
+        // which shrink to zero once the floating shelf moves clear of bars/cutout and oscillate.
         window.setOnApplyWindowInsetsListener { _, insets ->
-            applyShelfBounds(insets)
+            updateScreenSize()
+            applyShelfBounds(null)
             insets
         }
         window.setWindowInsetsAnimationCallback(object :
             WindowInsetsAnimation.Callback(WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
             override fun onProgress(insets: WindowInsets, runningAnimations: MutableList<WindowInsetsAnimation>): WindowInsets {
-                applyShelfBounds(insets)
+                updateScreenSize()
+                applyShelfBounds(null)
                 return insets
             }
         })
@@ -1021,19 +1396,44 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
             event.action != DragEvent.ACTION_DROP
         }
         applyShelfBounds(null)
+        val animateReveal = ValueAnimator.areAnimatorsEnabled()
+        if (animateReveal) {
+            // Keep the shelf non-touchable until alpha reaches 1 so an interrupted reveal cannot leave an invisible touch shield.
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            window.alpha = 0f
+        }
         windowManager.addView(window, params)
         owner.lifecycle.currentState = Lifecycle.State.RESUMED
         isShelfExpanded = true
-        if (ValueAnimator.areAnimatorsEnabled()) {
+        if (animateReveal) {
             // Grows out of the handle: scale from the edge side with a soft overshoot.
             window.pivotX = if (isRightEdge) params.width.toFloat() else 0f
             window.pivotY = dp(40).toFloat()
-            window.alpha = 0f
             window.scaleX = 0.8f
             window.scaleY = 0.8f
             window.translationX = dp(if (isRightEdge) 28 else -28).toFloat()
+            var revealSettled = false
+            val settleReveal: () -> Unit = {
+                if (!revealSettled) {
+                    revealSettled = true
+                    window.animate().setListener(null)
+                    if (window.isAttachedToWindow && shelfWindow === window && !outgoing) {
+                        window.alpha = 1f
+                        window.scaleX = 1f
+                        window.scaleY = 1f
+                        window.translationX = 0f
+                        params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                        windowManager.updateViewLayout(window, params)
+                    }
+                }
+            }
             window.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f)
-                .setDuration(motion.durationMs).setInterpolator(OvershootInterpolator(motion.overshoot)).start()
+                .setDuration(motion.durationMs).setInterpolator(OvershootInterpolator(motion.overshoot))
+                .setListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationCancel(animation: Animator) = settleReveal()
+                    override fun onAnimationEnd(animation: Animator) = settleReveal()
+                })
+                .start()
         }
         populateShelfItems()
         resetHandleFadeTimer()
@@ -1232,10 +1632,10 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
         dismissPastePopup()
         dismissedSession = editorSession
         removeShelfWindow()
-        resetHandleFadeTimer()
     }
 
     private fun removeShelfWindow() {
+        val hadShelf = shelfWindow != null || isShelfExpanded
         ++loadGeneration
         outgoing = false
         dragSource?.let {
@@ -1250,16 +1650,19 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
         shelfOwner?.lifecycle?.currentState = Lifecycle.State.DESTROYED
         shelfOwner = null
         expandedItemId = -1L
-        shelfWindow?.let {
+        shelfRows = emptyList()
+        val window = shelfWindow
+        shelfWindow = null
+        shelfParams = null
+        window?.let {
+            it.animate().setListener(null)
             it.animate().cancel()
-            windowManager.removeView(it)
-            shelfWindow = null
-            shelfParams = null
+            runCatching { windowManager.removeView(it) }
         }
         isShelfExpanded = false
         isShelfMoving = false
         isShelfResizing = false
-        resetHandleFadeTimer()
+        if (hadShelf) resetHandleFadeTimer()
     }
 
     private fun runStorageAction(action: () -> Unit) {
@@ -1286,62 +1689,28 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
         runStorageAction {
             val count = db.getItemCount()
             val items = db.getAllItems(if (contextual) 5 else 30)
+            val rows = ArrayList<ShelfRow>(items.size + 4)
+            var lastDay: String? = null
+            for (item in items) {
+                val day = DateUtils.formatDateTime(
+                    this, item.timestamp, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+                )
+                if (day != lastDay) {
+                    rows.add(ShelfRow.DayHeader(day))
+                    lastDay = day
+                }
+                rows.add(ShelfRow.Card(item, item.toHistoryEntry(this)))
+            }
             handler.post {
                 if (destroyed || generation != loadGeneration || shelfWindow !== window || outgoing) return@post
-                val container = window.findViewById<LinearLayout>(R.id.dock_items_container)
-                val scroll = window.findViewById<ScrollView>(R.id.dock_shelf_scroll)
-                val scrollY = scroll.scrollY
-                container.removeAllViews()
-                window.findViewById<View>(R.id.dock_shelf_empty).visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
-                scroll.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+                window.findViewById<View>(R.id.dock_shelf_empty).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+                window.findViewById<View>(R.id.dock_items_compose).visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
                 window.findViewById<TextView>(R.id.dock_shelf_badge).apply {
                     text = count.toString()
                     contentDescription = getString(R.string.dock_history_count, count)
                 }
-                var lastDay: String? = null
-                for (item in items) {
-                    val day = DateUtils.formatDateTime(
-                        this, item.timestamp, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
-                    )
-                    if (day != lastDay) {
-                        val label = TextView(window.context)
-                        label.text = day
-                        label.setPadding(dp(8), dp(12), dp(8), dp(8))
-                        label.isAccessibilityHeading = true
-                        container.addView(label)
-                        lastDay = day
-                    }
-                    val card = ComposeView(window.context)
-                    card.id = View.generateViewId()
-                    card.layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { bottomMargin = dp(8) }
-                    val entry = item.toHistoryEntry(this)
-                    card.setContent {
-                        DeviceSettingsTheme(dynamicColor = Utils.useDynamicColors(this)) {
-                            HistoryCard(
-                                entry = entry,
-                                expanded = expandedItemId == item.id,
-                                onToggle = { expandedItemId = if (expandedItemId == item.id) -1L else item.id },
-                                onCopy = { copyItem(item) },
-                                onShare = { shareItem(item) },
-                                onOpen = {
-                                    when (item.type) {
-                                        DockItem.TYPE_IMAGE -> showInbuiltImageViewer(item)
-                                        DockItem.TYPE_TEXT -> openWebLink(item.textContent)
-                                        else -> shareItem(item)
-                                    }
-                                },
-                                onDelete = { runStorageAction { database?.deleteItem(item.id) } },
-                                onLongClick = { startDragOut(card, item) },
-                                onPaste = if (editorEligible) ({ pasteItem(item, session) }) else null,
-                                compact = true,
-                            )
-                        }
-                    }
-                    container.addView(card)
-                }
-                scroll.post { if (shelfWindow === window) scroll.scrollTo(0, scrollY) }
+                shelfSessionSnapshot = session
+                shelfRows = rows
             }
         }
     }
@@ -1562,9 +1931,9 @@ class SmartDockService : Service(), DockDatabase.OnDataChangedListener, DockInpu
 
     private fun playHapticTick() {
         try {
-            val vibrator = getSystemService(Vibrator::class.java)
-            if (vibrator != null && vibrator.hasVibrator()) {
-                vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+            val v = vibrator
+            if (v != null && v.hasVibrator()) {
+                v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
             }
         } catch (_: Throwable) {
         }

@@ -42,11 +42,6 @@
     <string name="dock_auto_fade_summary">Dim the edge handle when idle to avoid screen distraction</string>
 
 
-    <!-- Vibration control -->
-    <string name="category_vibrator">Vibrator</string>
-    <string name="vib_strength_title_head">Strength</string>
-    <string name="vib_strength_summary_head">Define the strength of the vibrator</string>
-
     <!-- Custom seekbar -->
     <string name="custom_seekbar_value">Value: <xliff:g id="v">%s</xliff:g></string>
     <string name="custom_seekbar_default_value">by default</string>
@@ -317,10 +312,89 @@
     <string name="dock_control_unavailable">This control is unavailable.</string>
     <string name="dock_handle_controls">File Dock. Hold for controls. Double-tap for screenshot.</string>
     <string name="dock_handle_battery">Battery %1$d percent. File Dock. Hold for controls. Double-tap for screenshot.</string>
+    <string name="dock_handle_battery_charging">Battery %1$d percent, charging. File Dock. Hold for controls. Double-tap for screenshot.</string>
+    <string name="dock_handle_battery_paused">Battery %1$d percent, charging paused. File Dock. Hold for controls. Double-tap for screenshot.</string>
     <string name="dock_screenshot">Screenshot</string>
     <string name="dock_screenshot_failed">Could not take a screenshot.</string>
-    <string name="vib_level_off">Off</string>
-    <string name="vib_level_light">Light</string>
-    <string name="vib_level_medium">Medium</string>
-    <string name="vib_level_strong">Strong</string>
+
+    <!-- Privacy -->
+    <string name="privacy_category_title">Privacy</string>
+    <string name="privacy_strip_link_tracking_title">Strip tracking from copied links</string>
+    <string name="privacy_strip_link_tracking_summary">Remove tracking parameters like utm, fbclid and si when copying links</string>
+
+    <!-- Earbud L/R Controls & Per-Bud Battery -->
+    <string name="audio_share_earbuds_title">Earbuds</string>
+    <string name="audio_share_earbud_left">Left</string>
+    <string name="audio_share_earbud_right">Right</string>
+    <string name="audio_share_earbud_active">Active</string>
+    <string name="audio_share_earbud_muted">Muted</string>
+    <string name="audio_share_earbud_mono">Mono</string>
+    <string name="audio_share_earbud_case">Case %1$d%%</string>
+    <string name="audio_share_mono_on_left">Right bud muted • Mono on Left</string>
+    <string name="audio_share_mono_on_right">Left bud muted • Mono on Right</string>
+    <string name="audio_share_reset_stereo">Reset Stereo</string>
+    <string name="audio_share_earbud_sharing_hint">Start sharing to control this headset\'s earbuds independently</string>
+    <string name="audio_share_chip_left_mono">L Mono</string>
+    <string name="audio_share_chip_right_mono">R Mono</string>
+
+    <!-- Dual Wi-Fi -->
+    <string name="dual_wifi_title">Dual Wi-Fi</string>
+    <string name="dual_wifi_summary">Keeps a second Wi-Fi connected as a backup. If your Wi-Fi stops working, apps move to the backup instead of mobile data.</string>
+    <string name="dual_wifi_use">Use Dual Wi-Fi</string>
+    <string name="dual_wifi_off">Off</string>
+    <string name="dual_wifi_entry_on">Backup: %1$s</string>
+    <string name="dual_wifi_entry_using">Using backup: %1$s</string>
+    <string name="dual_wifi_entry_waiting">On · waiting for a backup network</string>
+    <string name="dual_wifi_entry_paused">On · paused while locked</string>
+    <string name="dual_wifi_connections">Connections</string>
+    <string name="dual_wifi_main">Main Wi-Fi</string>
+    <string name="dual_wifi_backup">Backup Wi-Fi</string>
+    <string name="dual_wifi_not_connected">Not connected</string>
+    <string name="dual_wifi_none">None</string>
+    <string name="dual_wifi_state_in_use">In use</string>
+    <string name="dual_wifi_state_ready">Ready</string>
+    <string name="dual_wifi_state_standby">Standby</string>
+    <string name="dual_wifi_hint_off">Turn on Dual Wi-Fi to keep a backup connected</string>
+    <string name="dual_wifi_hint_paused">Off while the screen is locked</string>
+    <string name="dual_wifi_hint_searching">Looking for a saved network on the other band</string>
+    <string name="dual_wifi_backup_network">Backup network</string>
+    <string name="dual_wifi_backup_hint">The backup has to be on the other band from your main Wi-Fi (2.4 GHz next to 5 GHz).</string>
+    <string name="dual_wifi_auto">Automatic</string>
+    <string name="dual_wifi_auto_summary">Best saved network on the other band, usually your router\'s other band</string>
+    <string name="dual_wifi_choice_main">Your main Wi-Fi</string>
+    <string name="dual_wifi_choice_same_band">Same band as your main Wi-Fi</string>
+    <string name="dual_wifi_choice_out_of_range">Not in range</string>
+    <string name="dual_wifi_options">Options</string>
+    <string name="dual_wifi_fast_title">Fast switch</string>
+    <string name="dual_wifi_fast_summary">Checks your Wi-Fi every few seconds while you use the phone and moves apps to the backup within seconds when it stops working, instead of after about 2 minutes</string>
+    <string name="dual_wifi_save_title">Save battery when locked</string>
+    <string name="dual_wifi_save_summary">Turns off the backup Wi-Fi while the screen is off. It is back within seconds when you unlock.</string>
+    <string name="dual_wifi_activity">Recent activity</string>
+    <string name="dual_wifi_activity_empty">Nothing yet</string>
+    <string name="dual_wifi_log_backup_on">Backup connected: %1$s</string>
+    <string name="dual_wifi_log_backup_off">Backup disconnected: %1$s</string>
+    <string name="dual_wifi_log_fast">Main Wi-Fi not responding, checking it now</string>
+    <string name="dual_wifi_toast_switched">Switched to %1$s</string>
+    <string name="dual_wifi_toast_back">Back on %1$s</string>
+    <string name="dual_wifi_toast_ready">Backup ready: %1$s</string>
+    <string name="dual_wifi_toast_unavailable">%1$s can\'t be the backup right now</string>
+    <string name="dual_wifi_tile_off">Off</string>
+    <string name="dual_wifi_tile_backup_ready">Backup ready</string>
+    <string name="dual_wifi_tile_using_backup">Using backup</string>
+    <string name="dual_wifi_tile_paused">Paused while locked</string>
+    <string name="dual_wifi_tile_no_backup">No backup</string>
+    <string name="dual_wifi_apply_failed">Could not change Dual Wi-Fi mode</string>
+
+    <!-- Bluetooth Codec Lock -->
+    <string name="bt_codec_lock_title">Remember codec per device</string>
+    <string name="bt_codec_lock_summary">Keep the Bluetooth audio codec, sample rate, bit depth and LDAC quality picked in Developer options when a headset reconnects</string>
+
+    <!-- Display -->
+    <string name="display_title">Display</string>
+    <string name="hbm_title">High brightness mode</string>
+    <string name="hbm_summary">Boost peak panel brightness outdoors or force full brightness</string>
+    <string name="hbm_mode_off">Off</string>
+    <string name="hbm_mode_auto">Auto</string>
+    <string name="hbm_mode_auto_active">Auto \u2022 Active</string>
+    <string name="hbm_mode_on">On</string>
 </resources>

@@ -3,6 +3,8 @@
  */
 package org.lineageos.device.DeviceSettings.dock
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -19,30 +21,52 @@ internal object DockPanelBackground {
     fun install(view: View, windows: WindowManager, enabled: Boolean, cornersDp: Int,
         revealDurationMs: Long = 0L,
         onBlurChanged: (Boolean) -> Unit = {}) {
+        if (!enabled) {
+            onBlurChanged(false)
+            return
+        }
         val density = view.resources.displayMetrics.density
         val corners = cornersDp * density
         var blur: BackgroundBlurDrawable? = null
         var blurAnimator: ValueAnimator? = null
+        var attached = false
+        var initialized = false
         var wasActive = false
+        var lastBlurRadius = -1
         val fallback = view.background
         fun update(available: Boolean) {
-            val active = enabled && available && view.isAttachedToWindow && view.isHardwareAccelerated
+            val active = enabled && available && attached && view.isAttachedToWindow && view.isHardwareAccelerated
+            if (initialized && active == wasActive) return
+            initialized = true
             if (active) {
                 val background = blur ?: view.viewRootImpl.createBackgroundBlurDrawable().also { blur = it }
                 val targetRadius = (32 * density).toInt()
                 if (!wasActive && revealDurationMs > 0L && ValueAnimator.areAnimatorsEnabled()) {
+                    blurAnimator?.cancel()
+                    lastBlurRadius = 0
                     background.setBlurRadius(0)
                     blurAnimator = ValueAnimator.ofInt(0, targetRadius).apply {
                         duration = revealDurationMs
                         interpolator = DecelerateInterpolator()
                         addUpdateListener {
                             val value = it.animatedValue as Int
-                            background.setBlurRadius(value)
+                            if (value != lastBlurRadius) {
+                                lastBlurRadius = value
+                                background.setBlurRadius(value)
+                            }
                         }
+                        addListener(object : AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: Animator) {
+                                if (blurAnimator === animation) blurAnimator = null
+                            }
+                        })
                         start()
                     }
                 } else if (!wasActive || blurAnimator?.isRunning != true) {
-                    background.setBlurRadius(targetRadius)
+                    if (lastBlurRadius != targetRadius) {
+                        lastBlurRadius = targetRadius
+                        background.setBlurRadius(targetRadius)
+                    }
                 }
                 background.setCornerRadius(corners)
                 background.setColor(Color.TRANSPARENT)
@@ -56,26 +80,35 @@ internal object DockPanelBackground {
             } else {
                 blurAnimator?.cancel()
                 blurAnimator = null
+                lastBlurRadius = -1
                 blur?.setBlurRadius(0)
                 view.background = fallback
             }
             wasActive = active
             onBlurChanged(active)
         }
-        val listener = Consumer<Boolean> { available -> view.post { update(available) } }
+        val listener = Consumer<Boolean> { available ->
+            if (attached) update(available)
+        }
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) {
-                if (enabled) windows.addCrossWindowBlurEnabledListener(view.context.mainExecutor, listener)
+                attached = true
+                initialized = false
+                windows.addCrossWindowBlurEnabledListener(view.context.mainExecutor, listener)
                 update(windows.isCrossWindowBlurEnabled)
             }
             override fun onViewDetachedFromWindow(v: View) {
-                if (enabled) windows.removeCrossWindowBlurEnabledListener(listener)
+                attached = false
+                initialized = false
+                windows.removeCrossWindowBlurEnabledListener(listener)
                 blurAnimator?.cancel()
                 blurAnimator = null
+                lastBlurRadius = -1
                 blur?.setBlurRadius(0)
                 blur = null
+                val hadBlur = wasActive
                 wasActive = false
-                onBlurChanged(false)
+                if (hadBlur) onBlurChanged(false)
             }
         })
     }

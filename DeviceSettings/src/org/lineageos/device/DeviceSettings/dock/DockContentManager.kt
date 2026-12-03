@@ -147,8 +147,18 @@ class DockContentManager(context: Context) : AutoCloseable {
                     if (closed) break
                     try {
                         val item = copy.getItemAt(i)
-                        if (item.uri != null) processUriItem(item.uri, source)
-                        else if (item.text != null) processTextItem(item.text.toString(), source)
+                        val uri = item.uri
+                        if (uri != null) {
+                            val scheme = uri.scheme
+                            if ("http".equals(scheme, ignoreCase = true) || "https".equals(scheme, ignoreCase = true)) {
+                                processTextItem(uri.toString(), source)
+                            }
+                            // Ignore content:// and other URI schemes on clipboard: background
+                            // listeners receive no verifiable sender grant, so UID 1000 must not
+                            // open clipboard URIs through ContentResolver.
+                        } else if (item.text != null) {
+                            processTextItem(item.text.toString(), source)
+                        }
                     } catch (e: RuntimeException) {
                         Log.w(TAG, "Could not save clipboard item", e)
                     }

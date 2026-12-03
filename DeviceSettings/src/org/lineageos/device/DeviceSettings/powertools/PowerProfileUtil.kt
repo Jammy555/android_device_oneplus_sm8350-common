@@ -258,7 +258,7 @@ class PowerProfileUtil(context: Context) {
             )
         }
         if (prefs.getBoolean("storage_enable", false)) {
-            success = success and StorageUtils.setIoScheduler(prefs.getString(KEY_IO_SCHEDULER, "bfq") ?: "bfq")
+            success = success and StorageUtils.setIoScheduler(prefs.getString(KEY_IO_SCHEDULER, "mq-deadline") ?: "mq-deadline")
         }
         return success
     }
@@ -497,7 +497,7 @@ class PowerProfileUtil(context: Context) {
             KEY_CPU_BIG_GOVERNOR to listOf("schedutil", "schedutil", "schedutil"),
             KEY_CPU_PRIME_GOVERNOR to listOf("schedutil", "schedutil", "schedutil"),
             KEY_GPU_GOVERNOR to listOf("msm-adreno-tz", "msm-adreno-tz", "msm-adreno-tz"),
-            KEY_IO_SCHEDULER to listOf("bfq", "bfq", "kyber"),
+            KEY_IO_SCHEDULER to listOf("mq-deadline", "mq-deadline", "kyber"),
 
             KEY_CPU_LITTLE_MIN_FREQ to listOf("300000", "300000", "300000"),
             KEY_CPU_BIG_MIN_FREQ to listOf("710400", "710400", "710400"),

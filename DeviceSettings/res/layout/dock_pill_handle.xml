@@ -19,8 +19,8 @@
         <!-- Idle Handle Grip Line -->
         <org.lineageos.device.DeviceSettings.dock.DockBatteryRailView
             android:id="@+id/dock_pill_grip"
-            android:layout_width="8dp"
-            android:layout_height="58dp" />
+            android:layout_width="12dp"
+            android:layout_height="62dp" />
 
         <!-- Expanded Drop Target Container (visible only during drag) -->
         <LinearLayout

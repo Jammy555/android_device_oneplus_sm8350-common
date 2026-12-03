@@ -120,15 +120,25 @@ object NetworkModem {
 
     // ------------------------------------------------------------------ OPlus radio HAL
 
+    private fun getOplusRadioAidl(slotId: Int): IOplusRadio? {
+        val serviceNames = arrayOf(
+            "vendor.oplus.hardware.radio.IRadioStable/OplusRadio$slotId",
+            "vendor.oplus.hardware.radio.IOplusRadio/slot$slotId",
+        )
+        for (name in serviceNames) {
+            val binder: IBinder? = ServiceManager.getService(name)
+            if (binder != null) {
+                IOplusRadio.Stub.asInterface(binder)?.let { return it }
+            }
+        }
+        return null
+    }
+
     fun setOplusNrMode(slotId: Int, mode: Int) {
         try {
-            val binder: IBinder? = ServiceManager.getService("vendor.oplus.hardware.radio.IOplusRadio/slot$slotId")
-            if (binder != null) {
-                val service = IOplusRadio.Stub.asInterface(binder)
-                if (service != null) {
-                    service.setNrMode(0, mode)
-                    return
-                }
+            getOplusRadioAidl(slotId)?.let { service ->
+                service.setNrMode(0, mode)
+                return
             }
         } catch (t: Throwable) {
             Log.d(TAG, "AIDL IOplusRadio setNrMode unavailable: ${t.message}")
@@ -156,10 +166,7 @@ object NetworkModem {
         try {
             SystemProperties.set("persist.sys.vonr_enable", if (enabled) "true" else "false")
             SystemProperties.set("persist.vendor.radio.vonr_enabled", if (enabled) "1" else "0")
-            val binder = ServiceManager.getService("vendor.oplus.hardware.radio.IOplusRadio/slot$slotId")
-            if (binder != null) {
-                IOplusRadio.Stub.asInterface(binder)?.setVoNrEnabled(0, enabled)
-            }
+            getOplusRadioAidl(slotId)?.setVoNrEnabled(0, enabled)
         } catch (e: Exception) {
             Log.w(TAG, "setOplusVoNrEnabled failed: ${e.message}")
         }
@@ -224,25 +231,44 @@ object NetworkModem {
         return bands
     }
 
-    fun readModemTemperature(): String {
-        try {
-            for (i in 0..40) {
+    private data class ModemThermalZone(val tempFile: File, val type: String)
+
+    private val modemThermalZone: ModemThermalZone? by lazy {
+        var fallback: ModemThermalZone? = null
+        for (i in 0..40) {
+            try {
                 val typeFile = File("/sys/class/thermal/thermal_zone$i/type")
-                if (typeFile.exists()) {
-                    val type = typeFile.readText().trim().lowercase(Locale.ROOT)
-                    if (type.contains("modem") || type.contains("pa") || type.contains("qcom")) {
-                        val tempFile = File("/sys/class/thermal/thermal_zone$i/temp")
-                        if (tempFile.exists()) {
-                            var value = tempFile.readText().trim().toFloat()
-                            if (value > 1000) value /= 1000.0f
-                            if (value > 0 && value < 100) return String.format(Locale.US, "%.1f°C (%s)", value, type)
-                        }
+                if (!typeFile.exists()) continue
+                val type = typeFile.readText().trim().lowercase(Locale.ROOT)
+                if (type.contains("modem") || type.contains("pa") || type.contains("qcom")) {
+                    val tempFile = File("/sys/class/thermal/thermal_zone$i/temp")
+                    if (!tempFile.exists()) continue
+                    if (fallback == null) fallback = ModemThermalZone(tempFile, type)
+                    var value = tempFile.readText().trim().toFloat()
+                    if (value > 1000) value /= 1000.0f
+                    if (value > 0 && value < 100) {
+                        return@lazy ModemThermalZone(tempFile, type)
                     }
                 }
+            } catch (_: Exception) {
+            }
+        }
+        fallback
+    }
+
+    fun readModemTemperature(): String {
+        val zone = modemThermalZone ?: return "--"
+        return try {
+            var value = zone.tempFile.readText().trim().toFloat()
+            if (value > 1000) value /= 1000.0f
+            if (value > 0 && value < 100) {
+                String.format(Locale.US, "%.1f°C (%s)", value, zone.type)
+            } else {
+                "--"
             }
         } catch (_: Exception) {
+            "--"
         }
-        return "--"
     }
 
     fun isNonIndiaRegion(tm: TelephonyManager?): Boolean {

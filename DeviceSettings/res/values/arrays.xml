@@ -301,6 +301,8 @@
     </string-array>
     <string-array name="audio_share_codec_entries">
         <item>Auto (best codec both headsets support)</item>
+        <item>LHDC v5</item>
+        <item>LHDC v3</item>
         <item>LDAC</item>
         <item>aptX HD</item>
         <item>aptX</item>
@@ -309,6 +311,8 @@
     </string-array>
     <string-array name="audio_share_codec_values" translatable="false">
         <item>auto</item>
+        <item>lhdcv5</item>
+        <item>lhdcv3</item>
         <item>ldac</item>
         <item>aptx_hd</item>
         <item>aptx</item>

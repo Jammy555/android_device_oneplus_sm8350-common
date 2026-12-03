@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,23 +76,32 @@ fun MorphBadge(
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = rememberMorphedShape(polygon)
-    val loop = rememberInfiniteTransition(label = "morphLoop")
-    val angle by loop.animateFloat(
-        initialValue = 0f, targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(20_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "morphAngle",
-    )
-    // the icon breathes and swings a little while something is running
-    val breathe by loop.animateFloat(
-        initialValue = 0.9f, targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "morphBreathe",
-    )
-    val swing by loop.animateFloat(
-        initialValue = -7f, targetValue = 7f,
-        animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "morphSwing",
-    )
+    val angleState: State<Float>?
+    val breatheState: State<Float>?
+    val swingState: State<Float>?
+    if (spinning) {
+        val loop = rememberInfiniteTransition(label = "morphLoop")
+        angleState = loop.animateFloat(
+            initialValue = 0f, targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(20_000, easing = LinearEasing), RepeatMode.Restart),
+            label = "morphAngle",
+        )
+        // the icon breathes and swings a little while something is running
+        breatheState = loop.animateFloat(
+            initialValue = 0.9f, targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "morphBreathe",
+        )
+        swingState = loop.animateFloat(
+            initialValue = -7f, targetValue = 7f,
+            animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "morphSwing",
+        )
+    } else {
+        angleState = null
+        breatheState = null
+        swingState = null
+    }
     val container by animateColorAsState(
         if (spinning) scheme.primaryContainer else scheme.surfaceContainerHighest, Motion.effects(), label = "morphBg",
     )
@@ -100,15 +110,15 @@ fun MorphBadge(
     val inner = size * 0.88f
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.size(inner).graphicsLayer { rotationZ = if (spinning) angle else 0f }.clip(shape).background(container)
+            Modifier.size(inner).graphicsLayer { rotationZ = angleState?.value ?: 0f }.clip(shape).background(container)
         )
         AnimatedSymbol(
             symbol, active = spinning, size = size * 0.42f, tint = scheme.onPrimaryContainer,
             modifier = Modifier.graphicsLayer {
-                val k = if (spinning) breathe else 1f
+                val k = breatheState?.value ?: 1f
                 scaleX = k
                 scaleY = k
-                rotationZ = if (spinning) swing else 0f
+                rotationZ = swingState?.value ?: 0f
             },
         )
     }

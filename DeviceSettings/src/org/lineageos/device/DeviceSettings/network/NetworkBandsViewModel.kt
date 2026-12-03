@@ -139,6 +139,7 @@ class NetworkBandsViewModel(app: Application) : AndroidViewModel(app) {
     private var showNonIndiaPopup = false
 
     private var monitor: BandMonitorCallback? = null
+    private var monitorTm: TelephonyManager? = null
     private var subListener: SubscriptionManager.OnSubscriptionsChangedListener? = null
     private var receiverRegistered = false
     private var ratJob: Job? = null
@@ -322,9 +323,9 @@ class NetworkBandsViewModel(app: Application) : AndroidViewModel(app) {
     fun selectSim(subId: Int) {
         if (subId == currentSubId) return
         val info = activeSubs.firstOrNull { it.subscriptionId == subId } ?: return
+        unregisterMonitor()
         currentSubId = subId
         info.iccId?.let { knownIccid[currentSubId] = it }
-        unregisterMonitor()
         loadCurrentBands()
         registerMonitor()
         refreshActive()
@@ -708,6 +709,8 @@ class NetworkBandsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resetBands() {
         Log.i(TAG, "resetBands: back to modem defaults for subId=$currentSubId")
+        ratJob?.cancel()
+        nrJob?.cancel()
         for (e in entries) {
             e.checked = false
             e.isActive = false
@@ -715,7 +718,12 @@ class NetworkBandsViewModel(app: Application) : AndroidViewModel(app) {
             e.isSCell = false
         }
         carrierPreset = 0
-        prefs.edit().putInt(NetworkPrefs.KEY_CARRIER_PRESET + currentSubId, 0).apply()
+        prefs.edit()
+            .remove(NetworkPrefs.KEY_BANDS + currentSubId)
+            .remove(NetworkPrefs.KEY_RAT_MODE + currentSubId)
+            .remove(NetworkPrefs.KEY_NR_MODE + currentSubId)
+            .remove(NetworkPrefs.KEY_CARRIER_PRESET + currentSubId)
+            .apply()
         profileLabel = "Manual"
         bandLockEnabled = isSelectionModifiedFromSaved()
         rats = NetworkModem.Rats(true, true, true, true)
@@ -815,9 +823,11 @@ class NetworkBandsViewModel(app: Application) : AndroidViewModel(app) {
     private fun registerMonitor() {
         if (monitor == null) {
             val cb = BandMonitorCallback()
+            val t = tm()
             try {
-                tm().registerTelephonyCallback(mainExecutor, cb)
+                t.registerTelephonyCallback(mainExecutor, cb)
                 monitor = cb
+                monitorTm = t
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to register BandMonitorCallback: ${e.message}")
             }
@@ -858,11 +868,12 @@ class NetworkBandsViewModel(app: Application) : AndroidViewModel(app) {
     private fun unregisterMonitor() {
         monitor?.let {
             try {
-                tm().unregisterTelephonyCallback(it)
+                (monitorTm ?: tm()).unregisterTelephonyCallback(it)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to unregister BandMonitorCallback: ${e.message}")
             }
             monitor = null
+            monitorTm = null
         }
         subListener?.let {
             try {

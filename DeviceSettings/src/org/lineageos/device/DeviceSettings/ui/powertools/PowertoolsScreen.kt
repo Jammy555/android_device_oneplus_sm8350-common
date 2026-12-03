@@ -36,6 +36,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +49,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.yield
 import org.lineageos.device.DeviceSettings.R
 import org.lineageos.device.DeviceSettings.powertools.PowerProfileUtil
 import org.lineageos.device.DeviceSettings.ui.components.Choice
@@ -85,6 +90,23 @@ fun PowertoolsScreen(
     val s by vm.state.collectAsState()
     var sheet by remember { mutableStateOf<SheetSpec?>(null) }
     var showLiveSheet by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+
+    LaunchedEffect(showLiveSheet, isResumed) {
+        if (showLiveSheet && isResumed) {
+            // Yield once so AppRoot's LaunchedEffect(resumed, screen) completes its
+            // onPause()/onResume() cycle before telemetry sampling starts.
+            yield()
+            vm.startTelemetry()
+        } else {
+            vm.stopTelemetry()
+        }
+    }
+    DisposableEffect(vm) {
+        onDispose { vm.stopTelemetry() }
+    }
     val locked = s.applying
     val manualOk = s.manualAllowed && !locked
 
@@ -148,10 +170,7 @@ fun PowertoolsScreen(
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .clickable(
                             role = Role.Button,
-                            onClick = {
-                                vm.startTelemetry()
-                                showLiveSheet = true
-                            },
+                            onClick = { showLiveSheet = true },
                         )
                         .padding(horizontal = 20.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -297,10 +316,7 @@ fun PowertoolsScreen(
     if (showLiveSheet) {
         LiveHardwareSheet(
             s = s,
-            onDismiss = {
-                showLiveSheet = false
-                vm.stopTelemetry()
-            },
+            onDismiss = { showLiveSheet = false },
         )
     }
 }

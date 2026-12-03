@@ -36,7 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -45,23 +44,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import org.lineageos.device.DeviceSettings.ui.symbols.AnimatedSymbol
 import org.lineageos.device.DeviceSettings.ui.symbols.LocalSymbolPressed
 import org.lineageos.device.DeviceSettings.ui.symbols.Symbol
@@ -174,15 +167,32 @@ fun GroupCard(
 
 /** Icon in a container that morphs circle -> cookie and fills in when [active]. */
 @Composable
-fun SymbolBadge(symbol: String, active: Boolean, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 44.dp, actionKey: Any? = null, icon: (@Composable (Color) -> Unit)? = null) {
+fun SymbolBadge(
+    symbol: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 44.dp,
+    actionKey: Any? = null,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+    icon: (@Composable (Color) -> Unit)? = null,
+) {
     val scheme = MaterialTheme.colorScheme
     val filled = active || LocalSymbolPressed.current
     val container by animateColorAsState(
-        if (filled) scheme.primaryContainer else scheme.surfaceContainerHighest,
+        when {
+            filled && containerColor != null -> containerColor
+            filled -> scheme.primaryContainer
+            else -> scheme.surfaceContainerHighest
+        },
         Motion.effects(), label = "badgeBg",
     )
     val content by animateColorAsState(
-        if (filled) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        when {
+            filled && contentColor != null -> contentColor
+            filled -> scheme.onPrimaryContainer
+            else -> scheme.onSurfaceVariant
+        },
         Motion.effects(), label = "badgeFg",
     )
     val shape = rememberMorphedShape(if (filled) MaterialShapes.Cookie6Sided else MaterialShapes.Circle)
@@ -261,6 +271,9 @@ fun NavRow(
     highlighted: Boolean = false,
     trailingText: String? = null,
     expanded: Boolean? = null,
+    badgeActive: Boolean = enabled,
+    badgeContainerColor: Color? = null,
+    badgeContentColor: Color? = null,
     icon: (@Composable (Color) -> Unit)? = null,
 ) {
     GroupCard(position, onClick = onClick, enabled = enabled, highlighted = highlighted, role = Role.Button) {
@@ -269,7 +282,15 @@ fun NavRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (symbol != null) SymbolBadge(symbol, active = enabled, icon = icon)
+            if (symbol != null) {
+                SymbolBadge(
+                    symbol,
+                    active = badgeActive,
+                    containerColor = badgeContainerColor,
+                    contentColor = badgeContentColor,
+                    icon = icon,
+                )
+            }
             Column(Modifier.weight(1f)) {
                 RowText(title, summary, Modifier.fillMaxWidth())
                 if (!trailingText.isNullOrEmpty()) {
@@ -299,48 +320,6 @@ fun NoteRow(position: GroupPosition, text: String) {
                 text,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/** Discrete slider with a haptic tick on every step and the current value as a pill. */
-@Composable
-fun StepSliderRow(
-    position: GroupPosition,
-    symbol: String,
-    title: String,
-    summary: String?,
-    value: Int,
-    max: Int,
-    enabled: Boolean,
-    onValueChange: (Int) -> Unit,
-    highlighted: Boolean = false,
-) {
-    val haptic = LocalHapticFeedback.current
-    var local by remember(value) { mutableFloatStateOf(value.toFloat()) }
-    GroupCard(position, enabled = enabled, highlighted = highlighted) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                SymbolBadge(symbol, active = enabled && local > 0, actionKey = local.roundToInt())
-                RowText(title, summary, Modifier.weight(1f))
-                ValuePill(local.roundToInt().toString())
-            }
-            Slider(
-                value = local,
-                onValueChange = { v ->
-                    val step = v.roundToInt()
-                    if (step != local.roundToInt()) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onValueChange(step)
-                    }
-                    local = v
-                },
-                onValueChangeFinished = { local = local.roundToInt().toFloat() },
-                valueRange = 0f..max.toFloat(),
-                steps = (max - 1).coerceAtLeast(0),
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             )
         }
     }

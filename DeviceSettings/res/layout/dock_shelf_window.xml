@@ -31,11 +31,9 @@
             android:gravity="center" android:text="@string/dock_empty_hint" android:textSize="14sp"
             android:textColor="?android:attr/textColorSecondary" />
     </LinearLayout>
-    <ScrollView android:id="@+id/dock_shelf_scroll" android:layout_width="match_parent"
-        android:layout_height="0dp" android:layout_weight="1" android:visibility="gone">
-        <LinearLayout android:id="@+id/dock_items_container" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:orientation="vertical" />
-    </ScrollView>
+    <androidx.compose.ui.platform.ComposeView android:id="@+id/dock_items_compose"
+        android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:visibility="gone" />
     <LinearLayout android:id="@+id/dock_shelf_resize_bar" android:layout_width="match_parent"
         android:layout_height="32dp" android:gravity="center" android:orientation="horizontal"
         android:clickable="true" android:focusable="false"

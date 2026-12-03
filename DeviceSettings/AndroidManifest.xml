@@ -27,11 +27,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
-    <uses-permission android:name="lineageos.permission.HARDWARE_ABSTRACTION_ACCESS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.MANAGE_GAME_MODE" />
     <uses-permission android:name="android.permission.GET_TASKS" />
     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
     <uses-permission android:name="android.permission.MODIFY_PHONE_STATE" />
@@ -39,11 +35,8 @@
     <uses-permission android:name="android.permission.READ_PRECISE_PHONE_STATE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
-    <uses-permission android:name="android.permission.REBOOT" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS" />
-    <uses-permission android:name="android.permission.MEDIA_CONTENT_CONTROL" />
-    <uses-permission android:name="android.permission.READ_LOGS" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
@@ -51,15 +44,22 @@
     <uses-permission android:name="android.permission.BLUETOOTH_PRIVILEGED" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.NETWORK_SETTINGS" />
     <protected-broadcast android:name="org.lineageos.device.DeviceSettings.WIDGET_TICK" />
 
     <application
+        android:name=".DeviceSettingsApplication"
         android:icon="@drawable/ic_logo"
         android:label="@string/device_title"
         android:defaultToDeviceProtectedStorage="true"
         android:directBootAware="true"
-        android:theme="@style/Theme.DeviceSettings"
-        android:exported="true">
+        android:persistent="true"
+        android:theme="@style/Theme.DeviceSettings">
 
         <service android:name=".dock.DockInputService" android:label="@string/dock_input_title"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
@@ -75,6 +75,7 @@
             android:theme="@style/Theme.DeviceSettings.Compose"
             android:enableOnBackInvokedCallback="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS"
             android:exported="true">
             <intent-filter>
                 <action android:name="com.android.settings.action.EXTRA_SETTINGS" />
@@ -129,6 +130,7 @@
             android:theme="@style/Theme.DeviceSettings.Compose"
             android:enableOnBackInvokedCallback="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
@@ -139,6 +141,15 @@
         <activity
             android:name=".network.NetworkBandsActivity"
             android:label="@string/network_bands_title"
+            android:theme="@style/Theme.DeviceSettings.Compose"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:enableOnBackInvokedCallback="true"
+            android:exported="false" />
+
+        <!-- Dual Wi-Fi sub-screen (also reached via PowertoolsActivity QS_TILE_PREFERENCES redirect) -->
+        <activity
+            android:name=".network.DualWifiActivity"
+            android:label="@string/dual_wifi_title"
             android:theme="@style/Theme.DeviceSettings.Compose"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:enableOnBackInvokedCallback="true"
@@ -182,6 +193,17 @@
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
                 android:value="true" />
         </service>
+
+        <!-- Reset single-headset L/R balance & mono override on Bluetooth disconnect, active switch, or BT off -->
+        <receiver
+            android:name=".audioshare.EarbudBalanceResetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED" />
+                <action android:name="android.bluetooth.a2dp.profile.action.ACTIVE_DEVICE_CHANGED" />
+                <action android:name="android.bluetooth.adapter.action.STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Power Profile Quick Settings Tile -->
         <service
@@ -236,6 +258,33 @@
         <!-- Smart Sidebar File Dock Service -->
         <service
             android:name=".dock.SmartDockService"
+            android:directBootAware="false"
+            android:exported="false" />
+
+        <!-- Dual Wi-Fi (STA+STA multi-internet) service -->
+        <service
+            android:name=".network.DualWifiService"
+            android:directBootAware="false"
+            android:exported="false" />
+
+        <!-- Dual Wi-Fi Quick Settings Tile -->
+        <service
+            android:name=".network.DualWifiTileService"
+            android:label="@string/dual_wifi_title"
+            android:icon="@drawable/ic_dual_wifi"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- Per-device Bluetooth A2DP codec lock service -->
+        <service
+            android:name=".bluetooth.CodecLockService"
             android:directBootAware="false"
             android:exported="false" />
 

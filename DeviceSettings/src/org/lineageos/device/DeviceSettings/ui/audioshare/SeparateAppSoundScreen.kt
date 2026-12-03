@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -182,8 +182,7 @@ fun SeparateAppSoundScreen(
             item(key = "selected-header") {
                 SectionHeader(stringResource(R.string.separate_app_sound_selected, selectedApps.size))
             }
-            items(selectedApps, key = { "sel-" + it.packageName }) { app ->
-                val i = selectedApps.indexOf(app)
+            itemsIndexed(selectedApps, key = { _, app -> "sel-" + app.packageName }) { i, app ->
                 AppRow(positionOf(i, selectedApps.size), app, true, s.enabled) { vm.setAppSelected(app.packageName, it) }
             }
         }
@@ -191,8 +190,7 @@ fun SeparateAppSoundScreen(
             item(key = "all-header") {
                 SectionHeader(stringResource(R.string.separate_app_sound_all_apps), Modifier.padding(top = 18.dp))
             }
-            items(otherApps, key = { "app-" + it.packageName }) { app ->
-                val i = otherApps.indexOf(app)
+            itemsIndexed(otherApps, key = { _, app -> "app-" + app.packageName }) { i, app ->
                 AppRow(positionOf(i, otherApps.size), app, false, s.enabled) { vm.setAppSelected(app.packageName, it) }
             }
         }

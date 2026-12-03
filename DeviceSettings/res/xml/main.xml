@@ -40,6 +40,17 @@
     </PreferenceCategory>
 
     <PreferenceCategory
+        android:key="display"
+        android:title="@string/display_title">
+
+        <Preference
+            android:key="hbm"
+            android:summary="@string/hbm_summary"
+            android:title="@string/hbm_title" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
         android:key="touchpanel"
         android:title="@string/touchpanel_title">
 
@@ -80,23 +91,6 @@
             android:title="@string/usb2_fc_title" />
     </PreferenceCategory>
 
-    <PreferenceCategory
-        android:key="vibrator"
-        android:title="@string/category_vibrator">
-
-        <org.lineageos.device.DeviceSettings.CustomSeekBarPreference
-            android:key="vib_strength"
-            android:icon="@drawable/ic_intensity_icon"
-            android:title="@string/vib_strength_title_head"
-            android:summary="@string/vib_strength_summary_head"
-            android:persistent="true"
-            android:max="5"
-            android:min="0"
-            settings:units=""
-            settings:continuousUpdates="true"
-            android:defaultValue="3" />
-    </PreferenceCategory>
-
     <!-- Powertools: Power profiles, CPU/GPU frequency tuning -->
     <PreferenceCategory
         android:key="powertools_category"
@@ -127,6 +121,12 @@
                 android:targetClass="org.lineageos.device.DeviceSettings.network.NetworkBandsActivity" />
         </Preference>
 
+        <SwitchPreferenceCompat
+            android:key="dual_wifi"
+            android:defaultValue="false"
+            android:title="@string/dual_wifi_title"
+            android:summary="@string/dual_wifi_summary" />
+
     </PreferenceCategory>
 
     <!-- Bluetooth: Dual Audio Sharing -->
@@ -141,6 +141,18 @@
             android:summary="@string/audio_share_summary"
             android:fragment="org.lineageos.device.DeviceSettings.audioshare.AudioShareSettingsFragment" />
 
+    </PreferenceCategory>
+
+    <!-- Privacy: Clipboard Link Tracking Stripper -->
+    <PreferenceCategory
+        android:key="privacy_category"
+        android:title="@string/privacy_category_title">
+
+        <SwitchPreferenceCompat
+            android:key="aox_strip_link_tracking"
+            android:defaultValue="true"
+            android:title="@string/privacy_strip_link_tracking_title"
+            android:summary="@string/privacy_strip_link_tracking_summary" />
 
     </PreferenceCategory>
 

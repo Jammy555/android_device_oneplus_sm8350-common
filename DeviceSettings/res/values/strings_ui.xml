@@ -4,7 +4,6 @@
      Missing translations fall back to English.
 -->
 <resources>
-    <string name="vib_capped_powersave">Vibration capped at level 2 in Power Save mode</string>
     <string name="common_back">Back</string>
     <string name="hero_open_powertools">Open Power Tools</string>
     <string name="live_cpu_little">Little cluster</string>
@@ -41,7 +40,7 @@
     <string name="dock_blur">Blur behind expanded panels</string>
     <string name="dock_blur_summary">Blur around the shelf and controls when supported by Android.</string>
     <string name="dock_battery_rail">Battery progress on the handle</string>
-    <string name="dock_battery_rail_summary">Show charge level and a moving highlight while charging.</string>
+    <string name="dock_battery_rail_summary">Show charge level and charging state on the handle.</string>
     <string name="dock_clipboard_timeout">Clear Android clipboard</string>
     <string name="dock_clipboard_timeout_summary">Clear the current Android clip after copying. Saved File Dock items stay. If the phone sleeps, clearing waits until it wakes.</string>
     <string name="dock_timeout_off">Off</string>

@@ -45,7 +45,7 @@ class DockDatabase private constructor(context: Context) :
     }
 
     private val storage = File(context.filesDir, "dock_storage")
-    private val prefs = context.defaultPrefs()
+    private val prefs = context.createDeviceProtectedStorageContext().defaultPrefs()
     private val listeners = CopyOnWriteArrayList<OnDataChangedListener>()
     private val mainHandler = Handler(Looper.getMainLooper())
 

@@ -27,6 +27,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -144,6 +145,49 @@ class DockHistoryViewModel(app: Application) : AndroidViewModel(app), DockDataba
     }
 
     companion object {
+        private val DANGEROUS_MIME_TYPES = setOf(
+            "application/vnd.android.package-archive",
+            "application/vnd.android.apex",
+            "application/vnd.android.apks",
+            "application/vnd.android.ota",
+            "application/x-dex",
+            "application/x-dalvik-executable",
+            "application/x-executable",
+            "application/x-sharedlib",
+            "application/x-sh",
+            "application/x-shellscript",
+            "text/x-shellscript",
+            "application/java-archive",
+            "application/x-msdownload",
+        )
+
+        private val DANGEROUS_EXTENSIONS = setOf(
+            "apk", "apks", "apkm", "xapk", "apex", "aab",
+            "dex", "odex", "vdex", "so", "sh", "jar", "exe", "msi", "bat", "elf",
+        )
+
+        internal fun hasDangerousExtension(displayName: String?, fileName: String): Boolean =
+            listOfNotNull(displayName, fileName).any { raw ->
+                val ext = raw.trim().lowercase(Locale.ROOT).substringAfterLast('.', "")
+                ext in DANGEROUS_EXTENSIONS
+            }
+
+        internal fun isDangerousAttachment(mime: String, displayName: String?, fileName: String): Boolean {
+            if (mime in DANGEROUS_MIME_TYPES) return true
+            if (mime.contains("package-archive") || mime.contains("x-dex") || mime.contains("executable")) return true
+            if (hasDangerousExtension(displayName, fileName)) return true
+            if (mime.isEmpty() || mime == "*/*" || mime == "application/octet-stream") {
+                val names = listOfNotNull(displayName, fileName).map { it.trim().lowercase(Locale.ROOT) }
+                if (names.any { it.contains("apk") || it.contains("installer") }) return true
+                val hasSafeExtension = names.any { name ->
+                    val ext = name.substringAfterLast('.', "")
+                    ext.isNotEmpty() && ext !in DANGEROUS_EXTENSIONS && ext != "bin"
+                }
+                if (!hasSafeExtension) return true
+            }
+            return false
+        }
+
         internal fun decode(path: String?): Bitmap? {
           if (path == null) return null
           return try {
@@ -205,16 +249,52 @@ class DockHistoryViewModel(app: Application) : AndroidViewModel(app), DockDataba
         val item = raw[id] ?: return
         try {
             if (item.type == DockItem.TYPE_TEXT) {
-                var value = item.textContent?.trim() ?: return
-                if (!value.contains("://")) value = "https://$value"
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(value)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val rawText = item.textContent?.trim() ?: return
+                if (!SmartDockService.isWebUrl(rawText)) {
+                    _messages.trySend(ctx.getString(R.string.dock_link_unavailable))
+                    return
+                }
+                val value = if (rawText.contains("://")) rawText else "https://$rawText"
+                val parsed = Uri.parse(value)
+                val scheme = parsed.scheme?.lowercase(Locale.ROOT)
+                if ((scheme != "http" && scheme != "https") || parsed.host.isNullOrBlank()) {
+                    _messages.trySend(ctx.getString(R.string.dock_link_unavailable))
+                    return
+                }
+                ctx.startActivity(
+                    Intent(Intent.ACTION_VIEW, parsed)
+                        .addCategory(Intent.CATEGORY_BROWSABLE)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
             } else {
                 val path = item.filePath ?: return
-                val uri = FileProvider.getUriForFile(ctx.createCredentialProtectedStorageContext(), DockFileProvider.AUTHORITY, File(path))
-                ctx.startActivity(
-                    Intent(Intent.ACTION_VIEW).setDataAndType(uri, item.mimeType ?: "*/*")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
+                val file = File(path)
+                if (!file.isFile) {
+                    _messages.trySend(ctx.getString(R.string.dock_attachment_unavailable))
+                    return
+                }
+                val mime = item.mimeType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                val isImage = item.type == DockItem.TYPE_IMAGE &&
+                    (mime.isEmpty() || mime.startsWith("image/")) &&
+                    !hasDangerousExtension(item.textContent, file.name)
+                if (!isImage && isDangerousAttachment(mime, item.textContent, file.name)) {
+                    _messages.trySend(ctx.getString(R.string.dock_attachment_unavailable))
+                    return
+                }
+                val uri = FileProvider.getUriForFile(ctx.createCredentialProtectedStorageContext(), DockFileProvider.AUTHORITY, file)
+                val resolvedMime = mime.ifEmpty { if (isImage) "image/*" else "application/octet-stream" }
+                val view = Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, resolvedMime)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (isImage) {
+                    ctx.startActivity(view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } else {
+                    view.clipData = ClipData.newRawUri(null, uri)
+                    ctx.startActivity(
+                        Intent.createChooser(view, ctx.getString(R.string.dock_title))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    )
+                }
             }
         } catch (e: RuntimeException) {
             _messages.trySend(ctx.getString(R.string.dock_link_unavailable))

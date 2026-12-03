@@ -20,14 +20,8 @@ package org.lineageos.device.DeviceSettings.ui.components
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,8 +67,6 @@ import org.lineageos.device.DeviceSettings.powertools.PowerProfileUtil
 import org.lineageos.device.DeviceSettings.ui.symbols.AnimatedSymbol
 import org.lineageos.device.DeviceSettings.ui.symbols.Symbol
 import org.lineageos.device.DeviceSettings.ui.theme.Motion
-import org.lineageos.device.DeviceSettings.ui.theme.ProfileShapes
-import org.lineageos.device.DeviceSettings.ui.theme.rememberMorphedShape
 
 data class ProfileUi(val mode: Int, @param:StringRes val labelRes: Int, val symbol: String)
 
@@ -216,34 +208,5 @@ private fun ProfileButton(
             maxLines = 1,
             textAlign = TextAlign.Center,
         )
-    }
-}
-
-/**
- * Big shaped badge for the current profile. Shape morphs between profiles; non-saver shapes
- * rotate slowly behind a fixed icon.
- */
-@Composable
-fun ProfileBadge(mode: Int, modifier: Modifier = Modifier, size: Dp = 72.dp) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = rememberMorphedShape(ProfileShapes.forMode(mode))
-    val spin = rememberInfiniteTransition(label = "badgeSpin")
-    val angle by spin.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "badgeAngle",
-    )
-    val rotation = if (mode == PowerProfileUtil.MODE_BATTERY_SAVER) 0f else angle
-    val symbol = Profiles.firstOrNull { it.mode == mode }?.symbol ?: Symbol.BALANCE
-    Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .size(size)
-                .graphicsLayer { rotationZ = rotation }
-                .clip(shape)
-                .background(scheme.primaryContainer)
-        )
-        AnimatedSymbol(symbol, active = true, size = size * 0.46f, tint = scheme.onPrimaryContainer)
     }
 }

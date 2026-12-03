@@ -19,6 +19,10 @@ import java.util.zip.ZipOutputStream
 
 /** Versioned ZIP of per-item metadata and attachments; import adds to existing history. */
 object DockHistoryArchive {
+    private const val MAX_IMPORT_ITEMS = 500
+    private const val MAX_IMPORT_BYTES = 256L * 1024 * 1024
+    private const val MAX_METADATA_BYTES = 512_000L
+
     fun export(context: Context, output: OutputStream): Int {
         val storage = File(context.createCredentialProtectedStorageContext().filesDir, "dock_storage")
         var count = 0
@@ -70,12 +74,15 @@ object DockHistoryArchive {
                     require(version.name == "file-dock-version" && !version.isDirectory &&
                         zip.read() == 1 && zip.read() == -1) { "Unsupported history archive" }
                     zip.closeEntry()
+                    var remainingBytes = MAX_IMPORT_BYTES - 1L
                     while (true) {
                         val entry = zip.nextEntry ?: break
+                        require(count < MAX_IMPORT_ITEMS) { "History archive exceeds item limit" }
                         val prefix = "items/$count/"
                         require(entry.name == prefix + "item.json" && !entry.isDirectory) { "Invalid history archive" }
                         val metadata = ByteArrayOutputStream()
-                        DockContentManager.copyBounded(zip, metadata, 512_000) { false }
+                        DockContentManager.copyBounded(zip, metadata, minOf(MAX_METADATA_BYTES, remainingBytes)) { false }
+                        remainingBytes = (remainingBytes - metadata.size().toLong()).coerceAtLeast(0L)
                         zip.closeEntry()
                         val json = JSONObject(metadata.toString(StandardCharsets.UTF_8.name()))
                         require(json.getInt("version") == 1) { "Unsupported history archive version" }
@@ -94,8 +101,16 @@ object DockHistoryArchive {
                         val hasThumbnail = json.getBoolean("thumbnail")
                         require(hasFile == (item.type != DockItem.TYPE_TEXT))
                         require(!hasThumbnail || item.type == DockItem.TYPE_IMAGE)
-                        if (hasFile) item.filePath = readAttachment(zip, prefix + "file", storage, created)
-                        if (hasThumbnail) item.thumbnailPath = readAttachment(zip, prefix + "thumbnail", storage, created)
+                        if (hasFile) {
+                            val (filePath, written) = readAttachment(zip, prefix + "file", storage, created, remainingBytes)
+                            item.filePath = filePath
+                            remainingBytes = (remainingBytes - written).coerceAtLeast(0L)
+                        }
+                        if (hasThumbnail) {
+                            val (thumbPath, written) = readAttachment(zip, prefix + "thumbnail", storage, created, remainingBytes)
+                            item.thumbnailPath = thumbPath
+                            remainingBytes = (remainingBytes - written).coerceAtLeast(0L)
+                        }
                         insert(item)
                         count++
                     }
@@ -112,16 +127,23 @@ object DockHistoryArchive {
     private fun nullableString(json: JSONObject, key: String): String? =
         if (json.isNull(key)) null else json.getString(key)
 
-    private fun readAttachment(zip: ZipInputStream, name: String, storage: File, created: MutableList<File>): String {
+    private fun readAttachment(
+        zip: ZipInputStream,
+        name: String,
+        storage: File,
+        created: MutableList<File>,
+        remainingBytes: Long,
+    ): Pair<String, Long> {
         val entry = zip.nextEntry ?: throw IOException("Missing history attachment")
         require(entry.name == name && !entry.isDirectory) { "Invalid history attachment" }
         val file = File(storage, UUID.randomUUID().toString())
         created.add(file)
+        val limit = minOf(DockContentManager.MAX_FILE_BYTES, remainingBytes)
         file.outputStream().use { output ->
-            DockContentManager.copyBounded(zip, output, DockContentManager.MAX_FILE_BYTES) { false }
+            DockContentManager.copyBounded(zip, output, limit) { false }
             output.fd.sync()
         }
         zip.closeEntry()
-        return file.absolutePath
+        return file.absolutePath to file.length()
     }
 }

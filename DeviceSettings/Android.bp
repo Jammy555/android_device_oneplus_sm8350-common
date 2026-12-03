@@ -64,7 +64,6 @@ android_app {
         "androidx.compose.material3_material3",
 
         // device specific
-        "org.lineageos.platform.internal",
         "vendor.oplus.hardware.radio-V2-java",
     ],
 

@@ -43,7 +43,7 @@ data class AppSoundUiState(
     val loading: Boolean = true,
 )
 
-/** State behind Separate App Sound. Settings.System keys and the change broadcast are unchanged. */
+/** State behind Separate App Sound. Settings.System keys are unchanged. */
 class SeparateAppSoundViewModel(app: Application) : AndroidViewModel(app) {
 
     private val ctx = app
@@ -106,7 +106,6 @@ class SeparateAppSoundViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun notifyRoutingChanged() {
         SeparateAppSoundManager.getInstance(ctx).updateRouting()
-        ctx.sendBroadcast(Intent(SeparateAppSoundManager.ACTION_CHANGED))
     }
 
     private fun Drawable.toBitmap(px: Int): Bitmap {

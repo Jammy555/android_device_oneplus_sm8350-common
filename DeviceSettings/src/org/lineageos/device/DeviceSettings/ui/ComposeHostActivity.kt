@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import org.lineageos.device.DeviceSettings.Utils
 import org.lineageos.device.DeviceSettings.audioshare.AudioShareViewModel
 import org.lineageos.device.DeviceSettings.audioshare.SeparateAppSoundViewModel
+import org.lineageos.device.DeviceSettings.network.DualWifiViewModel
 import org.lineageos.device.DeviceSettings.network.NetworkBandsViewModel
 import org.lineageos.device.DeviceSettings.ui.dock.DockHistoryViewModel
 import org.lineageos.device.DeviceSettings.ui.dock.DockSettingsViewModel
@@ -56,6 +57,7 @@ abstract class ComposeHostActivity : ComponentActivity(), AppNavigator {
     private val dockVm: Lazy<DockSettingsViewModel> = viewModels()
     private val historyVm: Lazy<DockHistoryViewModel> = viewModels()
     private val networkVm: Lazy<NetworkBandsViewModel> = viewModels()
+    private val dualWifiVm: Lazy<DualWifiViewModel> = viewModels()
     private var resumed by mutableStateOf(false)
     private var dynamicColor by mutableStateOf(true)
 
@@ -85,6 +87,7 @@ abstract class ComposeHostActivity : ComponentActivity(), AppNavigator {
                     historyVm = historyVm,
                     openScreen = openScreen,
                     networkVm = networkVm,
+                    dualWifiVm = dualWifiVm,
                     resumed = resumed,
                     dynamicColor = dynamicColor,
                     onDynamicColorChange = {

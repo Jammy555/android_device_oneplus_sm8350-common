@@ -18,8 +18,7 @@ package org.lineageos.device.DeviceSettings.ui.main
 
 import android.app.Application
 import android.content.Intent
-import android.os.VibrationEffect
-import android.os.Vibrator
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -33,11 +32,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.lineageos.device.DeviceSettings.DeviceKeys
 import org.lineageos.device.DeviceSettings.DeviceNodes
-import org.lineageos.device.DeviceSettings.DeviceRestore
+import org.lineageos.device.DeviceSettings.DisplayAutomationService
 import org.lineageos.device.DeviceSettings.R
 import org.lineageos.device.DeviceSettings.Utils
 import org.lineageos.device.DeviceSettings.defaultPrefs
 import org.lineageos.device.DeviceSettings.dock.SmartDockService
+import org.lineageos.device.DeviceSettings.network.DualWifiService
+import org.lineageos.device.DeviceSettings.network.DualWifiState
 import org.lineageos.device.DeviceSettings.powertools.PowerProfileUtil
 
 data class SwitchUi(val checked: Boolean = false, val enabled: Boolean = false)
@@ -50,21 +51,25 @@ data class MainUiState(
     val edge: SwitchUi = SwitchUi(),
     val game: SwitchUi = SwitchUi(),
     val usb2: SwitchUi = SwitchUi(),
-    val vibValue: Int = 3,
-    val vibMax: Int = DeviceRestore.VIB_MAX,
-    val vibEnabled: Boolean = false,
+    val hbmMode: String = DisplayAutomationService.MODE_OFF,
+    val hbmHardwareOn: Boolean = false,
+    val hbmSupported: Boolean = false,
+    val hbmAutoSupported: Boolean = false,
+    val dualWifiSupported: Boolean = false,
+    val dualWifiEnabled: Boolean = false,
+    val dualWifiState: DualWifiState = DualWifiState(),
+    val stripLinkTracking: Boolean = true,
 )
 
 /**
  * State + actions behind the main screen. Same rules as the old preference fragment:
- * game mode is forced by the profile, vibration is capped in Power Save.
+ * game mode is forced by the profile.
  */
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val ctx = app
     private val prefs = ctx.defaultPrefs()
     private val profiles = PowerProfileUtil(ctx)
-    private val vibrator: Vibrator? = ctx.getSystemService(Vibrator::class.java)
 
     private val _state = MutableStateFlow(MainUiState())
     val state: StateFlow<MainUiState> = _state.asStateFlow()
@@ -74,6 +79,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         refresh()
+        viewModelScope.launch {
+            DualWifiService.state.collect { live ->
+                _state.update { it.copy(dualWifiState = live) }
+            }
+        }
+        viewModelScope.launch {
+            DisplayAutomationService.hbmStatus.collect { status ->
+                _state.update {
+                    it.copy(hbmMode = status.mode, hbmHardwareOn = status.hardwareOn)
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -96,9 +113,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     edge = snapshot.edge,
                     game = snapshot.game,
                     usb2 = snapshot.usb2,
-                    vibValue = snapshot.vibValue,
-                    vibMax = snapshot.vibMax,
-                    vibEnabled = snapshot.vibEnabled,
+                    hbmMode = snapshot.hbmMode,
+                    hbmHardwareOn = snapshot.hbmHardwareOn,
+                    hbmSupported = snapshot.hbmSupported,
+                    hbmAutoSupported = snapshot.hbmAutoSupported,
+                    dualWifiSupported = snapshot.dualWifiSupported,
+                    dualWifiEnabled = snapshot.dualWifiEnabled,
+                    stripLinkTracking = snapshot.stripLinkTracking,
                 )
             }
         }
@@ -106,7 +127,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private class Controls(
         val mode: Int, val dock: Boolean, val edge: SwitchUi, val game: SwitchUi, val usb2: SwitchUi,
-        val vibValue: Int, val vibMax: Int, val vibEnabled: Boolean,
+        val hbmMode: String, val hbmHardwareOn: Boolean, val hbmSupported: Boolean, val hbmAutoSupported: Boolean,
+        val dualWifiSupported: Boolean, val dualWifiEnabled: Boolean,
+        val stripLinkTracking: Boolean,
     )
 
     private fun readControls(): Controls {
@@ -138,24 +161,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             )
         } else SwitchUi(false, false)
 
-        // vibrator: capped in Power Save
-        val vibWritable = Utils.fileWritable(DeviceNodes.VIB_LEVEL)
-        val vibMax = if (saver) DeviceRestore.VIB_MAX_POWERSAVE else DeviceRestore.VIB_MAX
-        var vib = prefs.getInt(
-            DeviceKeys.VIB_STRENGTH,
-            Utils.getFileValue(DeviceNodes.VIB_LEVEL, DeviceRestore.DEFAULT_VIB_LEVEL).toIntOrNull() ?: 3,
-        )
-        if (vibWritable && saver && vib > DeviceRestore.VIB_MAX_POWERSAVE) {
-            vib = DeviceRestore.VIB_MAX_POWERSAVE
-            prefs.edit().putInt(DeviceKeys.VIB_STRENGTH, vib).apply()
-            Utils.writeValue(DeviceNodes.VIB_LEVEL, vib.toString())
+        val hbmSupported = Utils.fileWritable(DeviceNodes.HBM)
+        val hbmAutoSupported = hbmSupported && DisplayAutomationService.hasLightSensor(ctx)
+        val hbmMode = if (hbmSupported) {
+            DisplayAutomationService.currentHbmMode(ctx)
+        } else DisplayAutomationService.MODE_OFF
+        val hbmHardwareOn = if (hbmSupported) {
+            DisplayAutomationService.hbmStatus.value.hardwareOn
+        } else false
+
+        val stripLinkTracking = try {
+            Settings.Secure.getInt(ctx.contentResolver, DeviceKeys.STRIP_LINK_TRACKING, 1) != 0
+        } catch (_: Throwable) {
+            true
         }
 
         return Controls(
             mode = mode,
             dock = prefs.getBoolean(DeviceKeys.DOCK_ENABLE, false),
             edge = edge, game = game, usb2 = usb2,
-            vibValue = vib.coerceIn(0, vibMax), vibMax = vibMax, vibEnabled = vibWritable,
+            hbmMode = hbmMode, hbmHardwareOn = hbmHardwareOn,
+            hbmSupported = hbmSupported, hbmAutoSupported = hbmAutoSupported,
+            dualWifiSupported = DualWifiService.isSupported(ctx),
+            dualWifiEnabled = DualWifiService.isEnabled(ctx),
+            stripLinkTracking = stripLinkTracking,
         )
     }
 
@@ -200,30 +229,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setVibration(value: Int) {
-        val saver = _state.value.mode == PowerProfileUtil.MODE_BATTERY_SAVER
-        if (saver && value > DeviceRestore.VIB_MAX_POWERSAVE) {
-            say(ctx.getString(R.string.vib_capped_powersave))
-            refresh()
-            return
-        }
-        prefs.edit().putInt(DeviceKeys.VIB_STRENGTH, value).apply()
-        _state.update { it.copy(vibValue = value) }
+    fun setHbmMode(mode: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            Utils.writeValue(DeviceNodes.VIB_LEVEL, value.toString())
-            previewVibration(value)
-        }
-    }
-
-    private fun previewVibration(value: Int) {
-        val v = vibrator ?: return
-        if (!v.hasVibrator() || value <= 0) return
-        val duration = 8L + value * 3
-        val amplitude = minOf(160, 40 + value * 35)
-        try {
-            v.vibrate(VibrationEffect.createOneShot(duration, amplitude))
-        } catch (e: Exception) {
-            @Suppress("DEPRECATION") v.vibrate(duration)
+            DisplayAutomationService.setMode(ctx, mode)
         }
     }
 
@@ -232,6 +240,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(dockEnabled = enabled) }
         val intent = Intent(ctx, SmartDockService::class.java).putExtra("enable", enabled)
         if (enabled) ctx.startService(intent) else ctx.stopService(intent)
+    }
+
+    fun setDualWifi(enabled: Boolean) {
+        prefs.edit().putBoolean(DeviceKeys.DUAL_WIFI, enabled).apply()
+        _state.update { it.copy(dualWifiEnabled = enabled) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = DualWifiService.apply(ctx, user = true)
+            if (!ok) {
+                prefs.edit().putBoolean(DeviceKeys.DUAL_WIFI, !enabled).apply()
+                refresh()
+                say(ctx.getString(R.string.dual_wifi_apply_failed))
+            }
+        }
+    }
+
+    fun setStripLinkTracking(enabled: Boolean) {
+        _state.update { it.copy(stripLinkTracking = enabled) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = try {
+                Settings.Secure.putInt(
+                    ctx.contentResolver,
+                    DeviceKeys.STRIP_LINK_TRACKING,
+                    if (enabled) 1 else 0,
+                )
+            } catch (_: Throwable) {
+                false
+            }
+            if (!ok) refresh()
+        }
     }
 
     private fun say(text: String) {

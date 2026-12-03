@@ -10,6 +10,7 @@
 package org.lineageos.device.DeviceSettings.powertools
 
 import android.app.ActivityManager
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -23,6 +24,7 @@ import android.os.BatteryManager
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemProperties
 import android.widget.RemoteViews
@@ -36,12 +38,17 @@ import org.lineageos.device.DeviceSettings.R
 
 /**
  * Home-screen system monitor. Widgets are RemoteViews, so this stays on the old layout; only
- * the code is Kotlin. Updates every 3 s while the screen is on and sleeps with it.
+ * the code is Kotlin. Updates every 3 s while unlocked and interactive, and sleeps when off/locked.
  */
 class SystemMonitorWidget : AppWidgetProvider() {
 
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        if (ids.isEmpty()) return
         ensureReceiverRegistered(ctx)
+        if (!isScreenUnlockedAndInteractive(ctx)) {
+            cancelUpdates()
+            return
+        }
         processUpdateAsync(ctx, mgr, ids)
     }
 
@@ -63,29 +70,20 @@ class SystemMonitorWidget : AppWidgetProvider() {
         }
     }
 
-    override fun onReceive(ctx: Context, intent: Intent) {
-        super.onReceive(ctx, intent)
-        when (intent.action ?: return) {
-            Intent.ACTION_BOOT_COMPLETED, "android.intent.action.QUICKBOOT_POWERON" -> {
-                ensureReceiverRegistered(ctx)
-                scheduleNextUpdate(ctx)
-            }
-            ACTION_TICK -> {
-                val mgr = AppWidgetManager.getInstance(ctx)
-                val ids = mgr.getAppWidgetIds(ComponentName(ctx, SystemMonitorWidget::class.java))
-                if (ids != null && ids.isNotEmpty()) processUpdateAsync(ctx, mgr, ids)
-            }
-        }
-    }
-
     private fun processUpdateAsync(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
-        appContext = ctx.applicationContext
+        val appCtx = ctx.applicationContext
+        appContext = appCtx
+        if (!isScreenUnlockedAndInteractive(appCtx)) {
+            cancelUpdates()
+            return
+        }
+        screenOn = true
         val pendingResult = goAsync()
         backgroundExecutor.execute {
             try {
-                // Always update when called - sleeping is handled solely by SCREEN_OFF
-                buildAndApplyViews(ctx, mgr, ids)
-                if (screenOn) {
+                if (!screenOn || !isScreenUnlockedAndInteractive(appCtx)) return@execute
+                buildAndApplyViews(appCtx, mgr, ids)
+                if (screenOn && isScreenUnlockedAndInteractive(appCtx)) {
                     handler.removeCallbacks(updateRunnable)
                     handler.postDelayed(updateRunnable, UPDATE_INTERVAL_MS)
                 }
@@ -96,7 +94,6 @@ class SystemMonitorWidget : AppWidgetProvider() {
     }
 
     private companion object {
-        const val ACTION_TICK = "org.lineageos.device.DeviceSettings.WIDGET_TICK"
         const val UPDATE_INTERVAL_MS = 3000L
 
         const val BATTERY_TEMP = "/sys/class/power_supply/battery/temp"
@@ -106,26 +103,49 @@ class SystemMonitorWidget : AppWidgetProvider() {
 
         var lastCpuTotal = 0L
         var lastCpuIdle = 0L
-        val backgroundExecutor = Executors.newSingleThreadExecutor()
+        val backgroundExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "SystemMonitorWidget").apply { isDaemon = true }
+        }
         var screenReceiver: BroadcastReceiver? = null
         val handler = Handler(Looper.getMainLooper())
 
         @Volatile
-        var screenOn = true
+        var screenOn = false
         var appContext: Context? = null
+
+        fun isScreenUnlockedAndInteractive(ctx: Context): Boolean {
+            val pm = ctx.getSystemService(PowerManager::class.java)
+            val km = ctx.getSystemService(KeyguardManager::class.java)
+            return pm?.isInteractive == true && km?.isKeyguardLocked == false
+        }
+
+        fun hasWidgets(ctx: Context): Boolean {
+            val ids = AppWidgetManager.getInstance(ctx)
+                .getAppWidgetIds(ComponentName(ctx, SystemMonitorWidget::class.java))
+            return ids != null && ids.isNotEmpty()
+        }
 
         val updateRunnable: Runnable = object : Runnable {
             override fun run() {
-                if (!screenOn) return
                 val ctx = appContext ?: return
+                if (!screenOn || !isScreenUnlockedAndInteractive(ctx)) {
+                    cancelUpdates()
+                    return
+                }
                 val mgr = AppWidgetManager.getInstance(ctx)
                 val ids = mgr.getAppWidgetIds(ComponentName(ctx, SystemMonitorWidget::class.java))
-                if (ids != null && ids.isNotEmpty()) {
-                    backgroundExecutor.execute {
-                        try {
-                            buildAndApplyViews(ctx, mgr, ids)
-                        } finally {
-                            if (screenOn) handler.postDelayed(this, UPDATE_INTERVAL_MS)
+                if (ids == null || ids.isEmpty()) {
+                    cancelUpdates()
+                    return
+                }
+                backgroundExecutor.execute {
+                    if (!screenOn || !isScreenUnlockedAndInteractive(ctx)) return@execute
+                    try {
+                        buildAndApplyViews(ctx, mgr, ids)
+                    } finally {
+                        if (screenOn && isScreenUnlockedAndInteractive(ctx)) {
+                            handler.removeCallbacks(this)
+                            handler.postDelayed(this, UPDATE_INTERVAL_MS)
                         }
                     }
                 }
@@ -133,17 +153,24 @@ class SystemMonitorWidget : AppWidgetProvider() {
         }
 
         fun ensureReceiverRegistered(ctx: Context) {
+            val appCtx = ctx.applicationContext
+            appContext = appCtx
+            screenOn = isScreenUnlockedAndInteractive(appCtx)
             if (screenReceiver != null) return
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     when (intent.action ?: return) {
-                        // Phone screen turned off / locked: go to sleep
+                        // Phone screen turned off / locked: go to sleep immediately
                         Intent.ACTION_SCREEN_OFF -> {
                             cancelUpdates()
                             showSleepingState(context)
                         }
-                        // Screen on or unlocked: resume updates
-                        Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> scheduleNextUpdate(context)
+                        // Resume only when interactive and unlocked (handles both keyguard & no-keyguard)
+                        Intent.ACTION_USER_PRESENT, Intent.ACTION_SCREEN_ON -> {
+                            if (isScreenUnlockedAndInteractive(context)) {
+                                scheduleNextUpdate(context)
+                            }
+                        }
                     }
                 }
             }
@@ -153,11 +180,17 @@ class SystemMonitorWidget : AppWidgetProvider() {
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
             }
-            ctx.applicationContext.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            // ACTION_USER_PRESENT is sent by SystemUI (non-1000 UID); all 3 actions are protected broadcasts.
+            appCtx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
         }
 
         fun scheduleNextUpdate(ctx: Context?) {
-            if (ctx != null) appContext = ctx.applicationContext
+            val c = ctx?.applicationContext ?: appContext ?: return
+            appContext = c
+            if (!isScreenUnlockedAndInteractive(c) || !hasWidgets(c)) {
+                cancelUpdates()
+                return
+            }
             screenOn = true
             handler.removeCallbacks(updateRunnable)
             handler.post(updateRunnable)
@@ -226,6 +259,7 @@ class SystemMonitorWidget : AppWidgetProvider() {
             bar(v, R.id.widget_storage_bar, R.id.widget_storage_text, storPct, 0xFF26C6DA.toInt())
 
             applyClickIntent(ctx, v)
+            if (!screenOn || !isScreenUnlockedAndInteractive(ctx)) return
             mgr.updateAppWidget(ids, v)
         }
 

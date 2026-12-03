@@ -21,6 +21,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ComposeView
@@ -64,8 +66,8 @@ internal class DockQuickControls(
     private val gesture = DockSliderGesture(dp(16).toFloat(), dp(236).toFloat())
     private val lanes = arrayOf(Rect.Zero, Rect.Zero)
     private val location = IntArray(2)
-    private val values = mutableStateListOf(0, 0)
-    private val enabled = mutableStateListOf(true, true)
+    private val values = IntStatePair()
+    private val enabled = BooleanStatePair()
     private val maximum = intArrayOf(BrightnessUtils.GAMMA_SPACE_MAX, 1)
     private var selected by mutableIntStateOf(-1)
     private var waitingLane = -1
@@ -149,23 +151,58 @@ internal class DockQuickControls(
     @Composable
     private fun Control(index: Int, modifier: Modifier) {
         val active = selected == index
+        val dimmed = selected != -1 && !active
+        val current = values[index]
+        val isEnabled = enabled[index]
         val radius by animateDpAsState(if (active) 30.dp else 22.dp, Motion.spatialFast(), label = "controlShape")
         val tint by animateColorAsState(if (active) MaterialTheme.colorScheme.primaryContainer
             else MaterialTheme.colorScheme.surfaceContainerHigh, Motion.effects(), label = "controlColour")
+        val barAlpha = animateFloatAsState(if (dimmed) 0.5f else 1f, Motion.effects(), label = "controlAlpha")
         val title = stringResource(if (index == 0) R.string.dock_brightness else R.string.dock_media_volume)
-        val state = remember(index) { SliderState(valueRange = 0f..maximum[index].toFloat()) }
-        state.value = values[index].toFloat()
-        state.onValueChange = { selected = index; change(index, it.roundToInt()) }
-        state.onValueChangeFinished = { finishBrightness() }
-        Surface(modifier.fillMaxHeight().onGloballyPositioned { lanes[index] = it.boundsInRoot() },
-            shape = RoundedCornerShape(radius), color = tint) {
+        val state = remember(index) {
+            SliderState(
+                value = current.toFloat(),
+                valueRange = 0f..maximum[index].toFloat(),
+            ).apply {
+                onValueChange = {
+                    selected = index
+                    change(index, it.roundToInt())
+                }
+                onValueChangeFinished = {
+                    if (selected == index) selected = -1
+                    if (index == 0) finishBrightness()
+                }
+            }
+        }
+        state.value = current.toFloat()
+        var wasDragging by remember(index) { mutableStateOf(false) }
+        LaunchedEffect(state.isDragging) {
+            if (state.isDragging) {
+                wasDragging = true
+                selected = index
+            } else if (wasDragging) {
+                wasDragging = false
+                if (selected == index) selected = -1
+            }
+        }
+        Surface(
+            modifier
+                .fillMaxHeight()
+                .onGloballyPositioned { lanes[index] = it.boundsInRoot() }
+                .graphicsLayer { alpha = barAlpha.value },
+            shape = RoundedCornerShape(radius),
+            color = tint,
+        ) {
             Column(Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SymbolBadge(if (index == 0) Symbol.LIGHT_MODE else if (values[1] == 0) Symbol.VOLUME_OFF else Symbol.VOLUME_UP,
-                    active = active && enabled[index], actionKey = values[index])
-                Text("${values[index] * 100 / maximum[index]}%", style = MaterialTheme.typography.titleSmall)
-                VerticalSlider(state, enabled = enabled[index], reverseDirection = true,
+                SymbolBadge(
+                    if (index == 0) Symbol.LIGHT_MODE else if (current == 0) Symbol.VOLUME_OFF else Symbol.VOLUME_UP,
+                    active = active && isEnabled,
+                    actionKey = if (index == 0) null else current,
+                )
+                Text("${current * 100 / maximum[index]}%", style = MaterialTheme.typography.titleSmall)
+                VerticalSlider(state, enabled = isEnabled, reverseDirection = true,
                     modifier = Modifier.weight(1f).semantics { contentDescription = title })
             }
         }
@@ -179,8 +216,10 @@ internal class DockQuickControls(
             if (index == 0) {
                 val value = BrightnessUtils.convertGammaToLinearFloat(next, minimumBrightness, maximumBrightness)
                     .coerceIn(minimumBrightness, maximumBrightness)
-                display.setTemporaryBrightness(Display.DEFAULT_DISPLAY, value)
-                pendingBrightness = value
+                if (value != pendingBrightness) {
+                    display.setTemporaryBrightness(Display.DEFAULT_DISPLAY, value)
+                    pendingBrightness = value
+                }
                 values[index] = next
             } else {
                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
@@ -226,19 +265,26 @@ internal class DockQuickControls(
         val value = pendingBrightness ?: return
         pendingBrightness = null
         try {
+            // DisplayBrightnessController.updateUserSetScreenBrightness() clears temporary
+            // brightness atomically when BrightnessSetting notifies DisplayPowerController;
+            // calling setTemporaryBrightness(NaN) here races ahead of that 2-hop handler path
+            // and briefly reverts to the pre-drag brightness.
             display.setBrightness(Display.DEFAULT_DISPLAY, value)
         } catch (e: RuntimeException) {
             Log.w("FileDock", "Brightness commit refused", e)
             Toast.makeText(context, R.string.dock_control_unavailable, Toast.LENGTH_SHORT).show()
-        } finally {
             try { display.setTemporaryBrightness(Display.DEFAULT_DISPLAY, Float.NaN) }
-            catch (e: RuntimeException) { Log.w("FileDock", "Temporary brightness reset refused", e) }
+            catch (resetError: RuntimeException) {
+                Log.w("FileDock", "Temporary brightness reset refused", resetError)
+            }
         }
     }
 
     fun dismiss() {
         val view = panel ?: return
         panel = null
+        selected = -1
+        waitingLane = -1
         view.removeCallbacks(settleLane)
         finishBrightness()
         view.animate().cancel()
@@ -248,6 +294,18 @@ internal class DockQuickControls(
     }
 
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
+
+    private class IntStatePair {
+        private val states = arrayOf(mutableIntStateOf(0), mutableIntStateOf(0))
+        operator fun get(index: Int): Int = states[index].intValue
+        operator fun set(index: Int, value: Int) { states[index].intValue = value }
+    }
+
+    private class BooleanStatePair {
+        private val states = arrayOf(mutableStateOf(true), mutableStateOf(true))
+        operator fun get(index: Int): Boolean = states[index].value
+        operator fun set(index: Int, value: Boolean) { states[index].value = value }
+    }
 
     internal class OverlayOwner : SavedStateRegistryOwner {
         override val lifecycle = LifecycleRegistry(this)

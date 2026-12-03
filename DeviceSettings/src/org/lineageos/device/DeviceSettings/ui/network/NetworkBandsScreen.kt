@@ -30,7 +30,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -233,8 +233,7 @@ fun NetworkBandsScreen(
             }
         }
 
-        items(s.bands, key = { it.key }) { band ->
-            val i = s.bands.indexOf(band)
+        itemsIndexed(s.bands, key = { _, band -> band.key }) { i, band ->
             BandRow(
                 position = when {
                     s.bands.size == 1 -> GroupPosition.Single

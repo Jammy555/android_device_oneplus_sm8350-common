@@ -36,13 +36,33 @@ import android.util.Log
 class SeparateAppSoundManager private constructor(private val context: Context) {
 
     private val audioManager: AudioManager? = context.getSystemService(AudioManager::class.java)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var audioPolicy: AudioPolicy? = null
+    private var deviceCallbackRegistered = false
 
-    init {
-        audioManager?.registerAudioDeviceCallback(object : AudioDeviceCallback() {
-            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = updateRouting()
-            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = updateRouting()
-        }, Handler(Looper.getMainLooper()))
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            if (addedDevices?.any { it.isSink } == true) updateRouting()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            if (removedDevices?.any { it.isSink } == true) updateRouting()
+        }
+    }
+
+    private fun setDeviceCallbackRegistered(am: AudioManager, registered: Boolean) {
+        if (registered == deviceCallbackRegistered) return
+        try {
+            if (registered) {
+                am.registerAudioDeviceCallback(deviceCallback, mainHandler)
+                deviceCallbackRegistered = true
+            } else {
+                am.unregisterAudioDeviceCallback(deviceCallback)
+                deviceCallbackRegistered = false
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to update AudioDeviceCallback registration (registered=$registered)", t)
+        }
     }
 
     @Synchronized
@@ -55,7 +75,9 @@ class SeparateAppSoundManager private constructor(private val context: Context) 
 
         audioPolicy?.let {
             try {
-                am.unregisterAudioPolicyAsync(it)
+                // Unregister synchronously before installing any replacement policy to avoid
+                // racing a oneway async unregistration against registerAudioPolicy().
+                am.unregisterAudioPolicy(it)
                 Log.i(TAG, "Unregistered previous AudioPolicy")
             } catch (t: Throwable) {
                 Log.w(TAG, "Failed to unregister AudioPolicy", t)
@@ -64,9 +86,12 @@ class SeparateAppSoundManager private constructor(private val context: Context) 
         }
 
         if (!enabled || packagesRaw.isNullOrEmpty()) {
+            setDeviceCallbackRegistered(am, false)
             Log.i(TAG, "Separate App Sound disabled or no packages selected")
             return
         }
+
+        setDeviceCallbackRegistered(am, true)
 
         val pm = context.packageManager
         val uids = ArrayList<Int>()
@@ -134,10 +159,13 @@ class SeparateAppSoundManager private constructor(private val context: Context) 
         const val SETTING_ENABLED = "separate_app_sound_enabled"
         const val SETTING_PACKAGES = "separate_app_sound_packages"
         const val SETTING_DEVICE = "separate_app_sound_device"
-        const val ACTION_CHANGED = "org.lineageos.device.DeviceSettings.ACTION_SEPARATE_APP_SOUND_CHANGED"
 
         @Volatile
         private var instance: SeparateAppSoundManager? = null
+
+        @JvmStatic
+        fun isEnabled(context: Context): Boolean =
+            Settings.System.getInt(context.contentResolver, SETTING_ENABLED, 0) == 1
 
         @JvmStatic
         @Synchronized

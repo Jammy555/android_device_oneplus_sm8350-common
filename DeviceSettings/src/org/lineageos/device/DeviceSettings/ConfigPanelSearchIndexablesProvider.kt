@@ -30,6 +30,7 @@ import android.provider.SearchIndexablesContract.INDEXABLES_RAW_COLUMNS
 import android.provider.SearchIndexablesContract.INDEXABLES_XML_RES_COLUMNS
 import android.provider.SearchIndexablesContract.NON_INDEXABLES_KEYS_COLUMNS
 import android.provider.SearchIndexablesProvider
+import org.lineageos.device.DeviceSettings.network.DualWifiService
 
 /**
  * Feeds system Settings search. `res/xml/main.xml` is no longer rendered by the app, it only
@@ -61,13 +62,24 @@ class ConfigPanelSearchIndexablesProvider : SearchIndexablesProvider() {
     override fun queryRawData(projection: Array<out String>?): Cursor = MatrixCursor(INDEXABLES_RAW_COLUMNS)
 
     override fun queryNonIndexableKeys(projection: Array<out String>?): Cursor =
-        MatrixCursor(NON_INDEXABLES_KEYS_COLUMNS)
+        MatrixCursor(NON_INDEXABLES_KEYS_COLUMNS).apply {
+            val ctx = context ?: return@apply
+            if (!DualWifiService.isSupported(ctx)) {
+                addRow(arrayOf<Any?>(DeviceKeys.DUAL_WIFI))
+            }
+            if (!Utils.fileWritable(DeviceNodes.HBM)) {
+                addRow(arrayOf<Any?>(DeviceKeys.HBM))
+            }
+        }
 
     private companion object {
         val INDEXABLE_RES = arrayOf(
             SearchIndexableResource(
                 1, R.xml.main, DeviceSettingsActivity::class.java.name, R.drawable.ic_network_band_lock
-            )
+            ),
+            SearchIndexableResource(
+                2, R.xml.audio_share_preferences, DeviceSettingsActivity::class.java.name, R.drawable.ic_settings_device
+            ),
         )
     }
 }
