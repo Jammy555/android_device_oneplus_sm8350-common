@@ -31,32 +31,32 @@ on early-boot
 
 on boot
     # Display
-    chmod 0666 /sys/kernel/oplus_display/dump_info
-    chmod 0666 /sys/kernel/oplus_display/hbm
-    chmod 0666 /sys/kernel/oplus_display/seed
-    chmod 0666 /sys/kernel/oplus_display/panel_pwr
-    chmod 0666 /sys/kernel/oplus_display/dimlayer_bl_en
-    chmod 0666 /sys/kernel/oplus_display/ffl_set
-    chmod 0666 /sys/kernel/oplus_display/dimlayer_hbm
-    chmod 0666 /sys/kernel/oplus_display/force_screenfp
-    chmod 0666 /sys/kernel/oplus_display/notify_fppress
-    chmod 0666 /sys/kernel/oplus_display/aod_light_mode_set
-    chmod 0666 /sys/kernel/oplus_display/power_status
-    chmod 0666 /sys/kernel/oplus_display/sau_closebl_node
-    chmod 0666 /sys/kernel/oplus_display/esd_status
+    chmod 0660 /sys/kernel/oplus_display/dump_info
+    chmod 0660 /sys/kernel/oplus_display/hbm
+    chmod 0660 /sys/kernel/oplus_display/seed
+    chmod 0660 /sys/kernel/oplus_display/panel_pwr
+    chmod 0660 /sys/kernel/oplus_display/dimlayer_bl_en
+    chmod 0660 /sys/kernel/oplus_display/ffl_set
+    chmod 0660 /sys/kernel/oplus_display/dimlayer_hbm
+    chmod 0660 /sys/kernel/oplus_display/force_screenfp
+    chmod 0660 /sys/kernel/oplus_display/notify_fppress
+    chmod 0660 /sys/kernel/oplus_display/aod_light_mode_set
+    chmod 0660 /sys/kernel/oplus_display/power_status
+    chmod 0660 /sys/kernel/oplus_display/sau_closebl_node
+    chmod 0660 /sys/kernel/oplus_display/esd_status
     chmod 0644 /data/oppo/multimedia/oplus_display_perf_list.xml
-    chmod 0666 /sys/kernel/oplus_display/spr
-    chmod 0666 /sys/kernel/oplus_display/write_panel_reg
-    chmod 0666 /dev/oplus_display
-    chmod 0666 /sys/kernel/oplus_display/max_brightness
-    chmod 0666 /sys/kernel/oplus_display/dynamic_osc_clock
-    chmod 0666 /sys/kernel/oplus_display/panel_serial_number
+    chmod 0660 /sys/kernel/oplus_display/spr
+    chmod 0660 /sys/kernel/oplus_display/write_panel_reg
+    chmod 0660 /dev/oplus_display
+    chmod 0660 /sys/kernel/oplus_display/max_brightness
+    chmod 0660 /sys/kernel/oplus_display/dynamic_osc_clock
+    chmod 0660 /sys/kernel/oplus_display/panel_serial_number
 
     chown system system /sys/kernel/oplus_display/dump_info
     chown system system /sys/kernel/oplus_display/hbm
     chown system system /sys/kernel/oplus_display/seed
     chown system system /sys/kernel/oplus_display/panel_pwr
-    chown system system /dev/oplus_display
+    chown system graphics /dev/oplus_display
     chown system system /sys/kernel/oplus_display/dimlayer_bl_en
     chown system system /sys/kernel/oplus_display/ffl_set
     chown system system /sys/kernel/oplus_display/dimlayer_hbm
@@ -71,7 +71,6 @@ on boot
     chown system system /sys/kernel/oplus_display/max_brightness
     chown system system /sys/kernel/oplus_display/dynamic_osc_clock
     chown system system /sys/kernel/oplus_display/panel_serial_number
-    chown system system /sys/kernel/oplus_display/power_status
 
     # Sensors
     chown system system /sys/devices/platform/soc/soc:sensor_fb/adsp_notify
