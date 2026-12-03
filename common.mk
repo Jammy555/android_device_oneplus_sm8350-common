@@ -90,6 +90,10 @@ PRODUCT_PACKAGES += \
     android.hardware.boot-service.qti \
     android.hardware.boot-service.qti.recovery
 
+# Charger
+PRODUCT_PACKAGES += \
+    vendor.oplus.hardware.charger-V11-service
+
 # Camera
 PRODUCT_PACKAGES += \
     android.hardware.camera.provider@2.4-impl \
