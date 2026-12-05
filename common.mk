@@ -239,6 +239,10 @@ $(call soong_config_set_bool,stagefright,target_disable_thumbnail_block_model,tr
 PRODUCT_PACKAGES += \
     vendor.oplus.hardware.osense.client-service
 
+# Configstore
+PRODUCT_PACKAGES += \
+    vendor.qti.hardware.capabilityconfigstore@1.0-service
+
 # Camera scene hints: the osense client libraries load this to pass the
 # provider's OSENSE_ACTION_CAMERA_* requests on to the power HAL.
 PRODUCT_PACKAGES += \
