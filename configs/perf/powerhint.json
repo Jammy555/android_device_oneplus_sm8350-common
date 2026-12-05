@@ -246,10 +246,10 @@
                 "/sys/class/kgsl/kgsl-3d0/devfreq/max_freq"
             ],
             "Values": [
-                "840000000",
-                "540000000"
+                "540000000",
+                "840000000"
             ],
-            "DefaultIndex": 0,
+            "DefaultIndex": 1,
             "ResetOnInit": true
         },
         {
@@ -351,7 +351,8 @@
                 "1"
             ],
             "DefaultIndex": 0,
-            "ResetOnInit": true
+            "ResetOnInit": true,
+            "WriteOnly": true
         },
         {
             "Name": "PowerHALMainState",
@@ -406,14 +407,18 @@
             "Name": "AdpfProfileNode",
             "Paths": [
                 "<AdpfConfig>:OTHER",
-                "<AdpfConfig>:SURFACEFLINGER"
+                "<AdpfConfig>:SURFACEFLINGER",
+                "<AdpfConfig>:HWUI",
+                "<AdpfConfig>:APP",
+                "<AdpfConfig>:GAME",
+                "<AdpfConfig>:SYSUI"
             ],
             "Values": [
-                "ADPF_DEFAULT",
                 "ADPF_SAVER",
+                "ADPF_DEFAULT",
                 "ADPF_PERF"
             ],
-            "DefaultIndex": 0,
+            "DefaultIndex": 1,
             "ResetOnInit": true,
             "Type": "Event"
         }
