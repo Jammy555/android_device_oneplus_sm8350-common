@@ -624,5 +624,27 @@
       "Monitor": true,
       "LogLevel": 5
     }
+  ],
+  "CoolingDevices": [
+    {
+      "Name": "thermal-cpufreq-0",
+      "Type": "CPU"
+    },
+    {
+      "Name": "thermal-cpufreq-4",
+      "Type": "CPU"
+    },
+    {
+      "Name": "thermal-cpufreq-7",
+      "Type": "CPU"
+    },
+    {
+      "Name": "thermal-devfreq-0",
+      "Type": "GPU"
+    },
+    {
+      "Name": "battery",
+      "Type": "BATTERY"
+    }
   ]
 }
