@@ -20,6 +20,7 @@ vendor.display.primary_mixer_stages=9
 ro.odm.build.media_performance_class=30
 
 # Radio
+persist.vendor.radio.add_power_save=1
 persist.vendor.radio.force_on_dc=true
 persist.vendor.radio.poweron_opt=1
 persist.vendor.radio.stack_id_1=1
