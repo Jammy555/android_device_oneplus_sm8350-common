@@ -27,6 +27,16 @@ void OverrideProperty(const char* name, const char* value) {
     }
 }
 
+void SetModelProperties(const char* model) {
+    OverrideProperty("ro.product.product.model", model);
+    OverrideProperty("ro.product.system.model", model);
+    OverrideProperty("ro.product.system_ext.model", model);
+    OverrideProperty("ro.product.vendor.model", model);
+    OverrideProperty("ro.product.vendor_dlkm.model", model);
+    OverrideProperty("ro.product.system_dlkm.model", model);
+    OverrideProperty("ro.product.odm.model", model);
+}
+
 /*
  * Only for read-only properties. Properties that can be wrote to more
  * than once should be set in a typical init script (e.g. init.oplus.hw.rc)
@@ -40,20 +50,20 @@ void vendor_load_properties() {
     switch (prjname) {
         // lunaa
         case 21603: // CN
-            OverrideProperty("ro.product.product.model", "RMX3361");
+            SetModelProperties("RMX3361");
             break;
         case 21675: // IN
-            OverrideProperty("ro.product.product.model", "RMX3360");
+            SetModelProperties("RMX3360");
             break;
         case 21676: // EU
-            OverrideProperty("ro.product.product.model", "RMX3363");
+            SetModelProperties("RMX3363");
             break;
         // martini
         case 20820: // CN
-            OverrideProperty("ro.product.product.model", "MT2110");
+            SetModelProperties("MT2110");
             break;
         case 20821: // IN
-            OverrideProperty("ro.product.product.model", "MT2111");
+            SetModelProperties("MT2111");
             break;
         default:
             LOG(ERROR) << "Unexpected project name: " << prjname;
@@ -62,37 +72,37 @@ void vendor_load_properties() {
     switch (rf_version) {
         case 11: // CN
             if (device == "OnePlus9") {
-                OverrideProperty("ro.product.product.model", "LE2110");
+                SetModelProperties("LE2110");
             } else if (device == "OnePlus9Pro") {
-                OverrideProperty("ro.product.product.model", "LE2120");
+                SetModelProperties("LE2120");
             }
             break;
         case 12: // TMO
             if (device == "OnePlus9") {
-                OverrideProperty("ro.product.product.model", "LE2117");
+                SetModelProperties("LE2117");
             } else if (device == "OnePlus9Pro") {
-                OverrideProperty("ro.product.product.model", "LE2127");
+                SetModelProperties("LE2127");
             }
             break;
         case 13: // IN
             if (device == "OnePlus9") {
-                OverrideProperty("ro.product.product.model", "LE2111");
+                SetModelProperties("LE2111");
             } else if (device == "OnePlus9Pro") {
-                OverrideProperty("ro.product.product.model", "LE2121");
+                SetModelProperties("LE2121");
             }
             break;
         case 21: // EU
             if (device == "OnePlus9") {
-                OverrideProperty("ro.product.product.model", "LE2113");
+                SetModelProperties("LE2113");
             } else if (device == "OnePlus9Pro") {
-                OverrideProperty("ro.product.product.model", "LE2123");
+                SetModelProperties("LE2123");
             }
             break;
         case 22: // NA
             if (device == "OnePlus9") {
-                OverrideProperty("ro.product.product.model", "LE2115");
+                SetModelProperties("LE2115");
             } else if (device == "OnePlus9Pro") {
-                OverrideProperty("ro.product.product.model", "LE2125");
+                SetModelProperties("LE2125");
             }
             break;
         default:
