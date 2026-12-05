@@ -190,6 +190,10 @@ ro.netflix.bsp_rev=Q875-32408-1
 
 # Perf
 ro.vendor.extension_library=libqti-perfd-client.so
+vendor.powerhal.disp.idle_support=false
+vendor.powerhal.interaction.max=250
+vendor.powerhal.interaction.min=80
+vendor.powerhal.interaction.offset=0
 
 # QTEE
 persist.vendor.qteeconnector.retrying_interval=30

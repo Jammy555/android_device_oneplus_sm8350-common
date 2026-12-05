@@ -103,6 +103,7 @@ on boot
     chmod 0664 /dev/cpuset/background/cpus
     chmod 0664 /dev/cpuset/system-background/cpus
     chmod 0664 /dev/cpuset/restricted/cpus
+    write /dev/cpuset/surfaceflinger/cpus 0-6
 
     # LPM sleep
     chown system system /sys/module/lpm_levels/parameters/sleep_disabled
@@ -148,8 +149,8 @@ on property:sys.perf_mode_active=1
     write /proc/sys/kernel/sched_upmigrate "95 95"
     write /proc/sys/kernel/sched_downmigrate "85 85"
     write /proc/sys/kernel/sched_boost 0
-    write /sys/devices/system/cpu/cpu_boost/input_boost_freq "0:1305600 1:0 2:0 3:0 4:0 5:0 6:0 7:0"
-    write /sys/devices/system/cpu/cpu_boost/input_boost_ms 120
+    write /sys/devices/system/cpu/cpu_boost/input_boost_freq "0:0 1:0 2:0 3:0 4:0 5:0 6:0 7:0"
+    write /sys/devices/system/cpu/cpu_boost/input_boost_ms 0
     write /sys/devices/system/cpu/cpu_boost/sched_boost_on_input 0
     write /sys/class/scsi_host/host0/../../../clkscale_enable 1
     setprop vendor.powerhal.profile POWERTOOLS_NORMAL
