@@ -119,8 +119,13 @@ persist.sys.fuse.passthrough.enable=true
 # Gatekeeper
 vendor.gatekeeper.disable_spu=true
 
+# ADPF
+debug.hwui.use_hint_manager=true
+debug.sf.enable_adpf_cpu_hint=true
+
 # Graphics
 debug.hwui.skia_use_perfetto_track_events=false
+debug.renderengine.backend=skiavkthreaded
 debug.sf.early.app.duration.120=11666666
 debug.sf.early.app.duration.60=16666666
 debug.sf.early.app.duration.90=17222222
