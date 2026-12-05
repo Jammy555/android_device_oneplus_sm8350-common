@@ -14,6 +14,12 @@ ro.opa.device_model_id=ga-oplus-skill-os121-211011
 # maintainer
 ro.lunaris.maintainer= P Ř /\ T I=I /\ P | @SuperJammy
 
+# Boot prefetch
+ro.prefetch_boot.enabled=true
+
+# Fontations text backend
+debug.hwui.text.backend=2
+
 persist.sys.usb.config=adb
 ro.adb.secure=0
 ro.debuggable=1
