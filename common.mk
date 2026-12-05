@@ -239,6 +239,11 @@ $(call soong_config_set_bool,stagefright,target_disable_thumbnail_block_model,tr
 PRODUCT_PACKAGES += \
     vendor.oplus.hardware.osense.client-service
 
+# Power-off Alarm
+PRODUCT_PACKAGES += \
+    PowerOffAlarm \
+    vendor.qti.hardware.alarm-service
+
 # Bluetooth
 PRODUCT_PACKAGES += \
     android.hardware.bluetooth-service.qti

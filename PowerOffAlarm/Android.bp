@@ -1,0 +1,27 @@
+//
+// Copyright (C) 2024 The LineageOS Project
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+
+android_app {
+    name: "PowerOffAlarm",
+
+    srcs: [
+        "src/**/*.java",
+    ],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+
+    certificate: "platform",
+    platform_apis: true,
+    system_ext_specific: true,
+
+    static_libs: [
+        "vendor.qti.hardware.alarm-V1-java",
+    ],
+
+    optimize: {
+        enabled: false,
+    },
+}
